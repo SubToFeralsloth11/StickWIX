@@ -6,6 +6,7 @@ import { attachDomInput } from '@/runtime/input';
 import { PixiRenderer } from '@/runtime/render/pixi-renderer';
 import { attachFpsOverlay, fpsRequested } from '@/runtime/render/fps-overlay';
 import { browserPlatform, lockOnClick } from '@/runtime/platform';
+import { attachTouchControls } from '@/runtime/touch-controls';
 import type { Library } from '../assets/library';
 import { editorStore } from '../store';
 import { setUI } from '../ui-state';
@@ -44,6 +45,7 @@ export function PlayView({ project, lib }: { project: Project; lib: Library }) {
     let detach = () => {};
     let detachFps = () => {};
     let detachLock = () => {};
+    let detachTouch = () => {};
     let dead = false;
     const audio = new WebAudio((id) => lib.url(id));
     void PixiRenderer.create(box.current!, { screen: { w: W, h: H }, pixelArt: snapshot.settings.pixelArt, textureUrl: (id) => lib.url(id), assetInfo: lib.info }).then((renderer) => {
@@ -74,6 +76,7 @@ export function PlayView({ project, lib }: { project: Project; lib: Library }) {
       canvas.tabIndex = 0;
       canvas.focus();
       g.start();
+      detachTouch = attachTouchControls(g.input, snapshot, wrap.current!);
       // Dev builds only: lets end-to-end tests read values and objects of the running game.
       if (import.meta.env.DEV) Object.assign(window, { __stickwixGame: g });
       if (fpsRequested() || snapshot.settings.showFps) detachFps = attachFpsOverlay(box.current!);
@@ -84,6 +87,7 @@ export function PlayView({ project, lib }: { project: Project; lib: Library }) {
       detach();
       detachFps();
       detachLock();
+      detachTouch();
       if (document.pointerLockElement) document.exitPointerLock();
       if (g) {
         setUI({ lastRun: [...g.diagnostics] });

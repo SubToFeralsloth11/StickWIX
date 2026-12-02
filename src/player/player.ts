@@ -1,6 +1,7 @@
 import { WebAudio, type AudioAdapter } from '../runtime/audio';
 import { createGame, type Game } from '../runtime/game';
 import { attachDomInput } from '../runtime/input';
+import { attachTouchControls } from '../runtime/touch-controls';
 import type { AssetInfo, Renderer } from '../runtime/render/renderer';
 import { localStorageRemember } from '../runtime/values';
 import { browserPlatform, lockOnClick } from '../runtime/platform';
@@ -151,6 +152,7 @@ export async function bootPlayer(doc: Document, deps: PlayerDeps): Promise<Game 
     audio.unlock();
     canvas.focus();
     game.start();
+    attachTouchControls(game.input, project, doc.body);
     deps.onStart?.(stage, game);
   };
   overlay.addEventListener('click', play, { once: true });
