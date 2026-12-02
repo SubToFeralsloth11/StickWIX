@@ -350,7 +350,7 @@ div:hover > .tile-actions, .tile-actions:focus-within { opacity: 1; }
 .pixel .pixel-side { overflow-y: auto; min-height: 0; padding-right: 4px; }
 .pixel .pixel-side > * { flex-shrink: 0; }
 /* margin:auto centres the board and still scrolls from its top-left edge when zoomed past the box. */
-.pixel canvas.board { margin: auto; flex: none; image-rendering: pixelated; cursor: crosshair; background: repeating-conic-gradient(#2a2639 0 25%, #221f2e 0 50%) 0 0/2px 2px; box-shadow: 0 0 0 1px var(--line2); }
+.pixel canvas.pixel-board { margin: auto; flex: none; image-rendering: pixelated; cursor: crosshair; background: repeating-conic-gradient(#2a2639 0 25%, #221f2e 0 50%) 0 0/2px 2px; box-shadow: 0 0 0 1px var(--line2); }
 .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
 .swatch { aspect-ratio: 1; border-radius: 5px; border: 2px solid transparent; padding: 0; }
 .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--bg); }

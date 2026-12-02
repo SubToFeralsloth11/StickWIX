@@ -356,7 +356,7 @@ export function PixelEditor({ project, lib, asset, onClose }: { project: Project
               <div className="canvas-wrap" tabIndex={-1} style={{ outline: 'none' }}>
                 <canvas
                   ref={board}
-                  className="board"
+                  className="pixel-board"
                   style={{ width: doc.w * zoom, height: doc.h * zoom, backgroundSize: `${zoom * 2}px ${zoom * 2}px`, touchAction: 'none' }}
                   onPointerDown={onDown}
                   onPointerMove={onMove}
