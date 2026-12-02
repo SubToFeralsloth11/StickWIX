@@ -1,6 +1,6 @@
 # StickWIX
 
-A no-code 2D game maker for beginners (10+) that runs in a desktop browser and works offline. No accounts, no servers. Games are made from three ideas:
+A no-code 2D game maker for beginners (10+) that runs in the browser on computers, tablets and phones, and works offline. No accounts, no servers. Games are made from three ideas:
 
 1. **Stickers**: ready-made behaviours you stick onto a Kind of object (Platformer Controller, Solid, Collectible, Hurts Player, Patrol, Shooter, Breakable, Follow Mouse, Animator, Spawner… 26 in all), each tuned with a few sliders.
 2. **Sentence rules**: logic written as a fill-in-the-blank sentence, e.g. _When [Hero] touches [any Coin] → [that Coin] disappears and [Score] goes up by [1]_. Every blank is picked from a menu.
@@ -23,6 +23,14 @@ Presets exist at every level: three starter games (Platformer, Top-down, Clicker
 
 The editor has an activity rail (Build / Logic / Game / Check), a collapsible drawer, a resizable inspector, scene tabs, a command palette (Ctrl/⌘ K), a shortcut sheet (?), and number keys 1–9 to jump between sections.
 
+## Phones and tablets
+
+Open **https://subtoferalsloth11.github.io/StickWIX/** (or add it to the home screen).
+
+- On a phone the sections sit in a bar along the bottom, and the panels and inspector slide up over the scene, one at a time. Turned sideways, they open at the sides instead.
+- Tap a picture or preset to drop it in the middle of the screen, or hold it and drag it to a spot. One finger moves things and paints; on empty space it scrolls. Two fingers pinch to zoom.
+- Games that use the keyboard get on-screen controls on touch screens, in Play and in exported games: a pad for the arrow/WASD keys and a button for every other key the game reads (Jump for platformers). They hide when a real keyboard is used.
+
 ## Getting started
 
 Requires Node 22 and pnpm.
@@ -35,6 +43,8 @@ pnpm dev          # builds the game-player template the first time, then http://
 Open the page, take the guided tour (offered on first launch, or **Help → Guided tour**), or press **New game** and pick a starter.
 
 No server? `pnpm build:file` writes `dist-file/StickWIX.html`, the whole editor with built-in art, sound and the game player inlined. Double-click it to open it from `file://`. Projects are saved in that browser's storage for local files.
+
+Pushing to `main` builds the editor and publishes it to GitHub Pages (`.github/workflows/pages.yml`). Exported games committed to the repo (`the-human-quiz.html`, a folder with an `index.html`) are published beside it.
 
 ## Scripts
 
@@ -97,4 +107,4 @@ Every built-in picture and sound is **CC0 1.0** (public domain), so exported gam
 
 ## Browser support
 
-Latest desktop Chrome, Edge, Firefox and Safari, with mouse or trackpad and keyboard. Phones and tablets are not supported in this version.
+Latest Chrome, Edge, Firefox and Safari: on desktop with mouse or trackpad and keyboard, and on phones and tablets (iOS Safari, Android Chrome) with touch. See [Phones and tablets](#phones-and-tablets).

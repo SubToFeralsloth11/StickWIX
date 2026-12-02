@@ -1,0 +1,57 @@
+name: Deploy to GitHub Pages
+
+# Builds the editor and publishes it at https://subtoferalsloth11.github.io/StickWIX/.
+# Exported games kept in the repo (the-human-quiz.html, Button/...) are published beside it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Add exported games and progress page
+        run: |
+          shopt -s nullglob
+          # Every committed single-file game at the root, and every folder holding one (Button/index.html).
+          for f in *.html; do
+            case "$f" in index.html|editor.html|player.html) ;; *) cp "$f" dist/ ;; esac
+          done
+          for d in */; do
+            d="${d%/}"
+            case "$d" in dist|dist-file|public|src|tests|scripts|node_modules|progress) continue ;; esac
+            [ -f "$d/index.html" ] && cp -r "$d" dist/
+          done
+          [ -d progress ] && cp -r progress dist/
+          touch dist/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

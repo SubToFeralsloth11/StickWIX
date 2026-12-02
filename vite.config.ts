@@ -36,6 +36,27 @@ function renameEditorFile(fileName: string): Plugin {
 }
 
 /**
+ * Home-screen app tags for the hosted editor (icon, manifest, phone status bar). The single
+ * file has no files beside it to point at, so it goes without.
+ */
+function webAppTags(): Plugin {
+  const link = (rel: string, href: string, extra: Record<string, string> = {}) => ({ tag: 'link', attrs: { rel, href, ...extra }, injectTo: 'head' as const });
+  const meta = (name: string, content: string) => ({ tag: 'meta', attrs: { name, content }, injectTo: 'head' as const });
+  return {
+    name: 'stickwix-web-app',
+    transformIndexHtml: () => [
+      link('icon', 'icon.svg', { type: 'image/svg+xml' }),
+      link('apple-touch-icon', 'apple-touch-icon.png'),
+      link('manifest', 'manifest.webmanifest'),
+      meta('mobile-web-app-capable', 'yes'),
+      meta('apple-mobile-web-app-capable', 'yes'),
+      meta('apple-mobile-web-app-status-bar-style', 'black'),
+      meta('apple-mobile-web-app-title', 'StickWIX'),
+    ],
+  };
+}
+
+/**
  * `vite build` → dist/ (static files for a web server).
  * `vite build --mode file` (`pnpm build:file`) → dist-file/StickWIX.html: the whole
  * editor, built-in assets and player template in one file that opens from file://.
@@ -47,8 +68,10 @@ export default defineConfig(({ mode }) => {
       react(),
       inlineAssets(file, PUBLIC_DIR),
       editorAtRoot(),
-      ...(file ? [viteSingleFile(), renameEditorFile('StickWIX.html')] : [renameEditorFile('index.html')]),
+      ...(file ? [viteSingleFile(), renameEditorFile('StickWIX.html')] : [webAppTags(), renameEditorFile('index.html')]),
     ],
+    // Relative, so the same build works at a site root or under a GitHub Pages project path.
+    base: './',
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     server: { port: 5199, strictPort: true },
     // Everything is inlined, so public/ (the files it would copy) is not needed next to the html.
