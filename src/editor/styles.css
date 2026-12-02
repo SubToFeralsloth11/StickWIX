@@ -320,7 +320,7 @@ div:hover > .tile-actions, .tile-actions:focus-within { opacity: 1; }
 .play-hud .btn { background: #201d2de6; backdrop-filter: blur(8px); box-shadow: var(--float); }
 .showme { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
 .showme > * { pointer-events: auto; }
-.showme-side { position: absolute; top: 0; right: 0; bottom: 0; width: 330px; background: var(--card); border-left: 1px solid var(--line2); box-shadow: -20px 0 50px -20px #000; padding: 14px; overflow: auto; }
+.showme-side { position: fixed; top: 52px; right: 0; bottom: 0; width: 360px; z-index: 20; background: var(--card); border-left: 1px solid var(--line2); box-shadow: -20px 0 50px -20px #000; padding: 14px; overflow: auto; }
 .showme-frame { position: absolute; inset: 0; border: 4px solid var(--sky); pointer-events: none; box-shadow: inset 0 0 60px #7cc4ff44; }
 .bin { position: absolute; left: 14px; bottom: 14px; width: 84px; height: 84px; border-radius: 18px; border: 3px dashed var(--rose); display: grid; place-items: center; font-size: 34px; background: #110f18cc; }
 .bin.hot { background: var(--rose); }

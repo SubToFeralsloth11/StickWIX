@@ -1,0 +1,169 @@
+/*
+ * Phones and tablets. Loaded after styles.css; `:root` in front of a selector out-ranks
+ * features.css, which components import, so its place in the cascade is not fixed.
+ *
+ * - Touch (pointer: coarse): bigger hit areas, no hover-only controls, no zoom on focus.
+ * - Compact (narrow, or a phone on its side; same as COMPACT_QUERY in ui-state.ts): the rail
+ *   becomes a bottom bar, the drawer and inspector become sheets over the canvas, dialogs slide up.
+ */
+
+#root { height: 100dvh; }
+.viewport, .play-wrap canvas { touch-action: none; }
+
+/* A tile being dragged by a finger (touch-drag.ts). */
+.touch-ghost { position: fixed; left: 0; top: 0; width: 72px; height: 72px; z-index: 200; pointer-events: none; opacity: .9; box-shadow: 0 14px 34px -8px #000, 0 0 0 2px var(--mint); border-radius: 14px; }
+body.touch-dragging .drawer, body.touch-dragging .showme-side { opacity: .2; pointer-events: none; transition: opacity .15s; }
+body.touch-dragging { -webkit-user-select: none; user-select: none; }
+
+/* Touch controls are hidden while Show-me has the game frozen. */
+.play-wrap:has(.showme-frame) .swx-touch { display: none; }
+
+@media (pointer: coarse) {
+  html { -webkit-text-size-adjust: 100%; }
+  body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  /* iOS zooms into any field under 16px. */
+  input.field, select.field, textarea.field, .palette-input input, .assist-input input { font-size: 16px; }
+  .btn { min-height: 38px; }
+  .btn.small { min-height: 34px; padding: 5px 11px; font-size: 13px; }
+  .btn.icon { min-width: 38px; }
+  :root .tile-actions .btn.small.icon { width: 28px; height: 28px; min-height: 0; }
+  input[type='checkbox'] { width: 20px; height: 20px; }
+  .tile-btn, .rail-btn, .scene-tab { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .handle { width: 24px; height: 24px; margin: -6px; border-radius: 7px; }
+  .rot-handle { border-radius: 50%; }
+  .resizer { width: 22px; left: -11px; }
+  .opt { padding: 11px 10px; }
+  .palette-item { padding: 11px 10px; }
+  .blank { padding: 2px 9px; }
+  .list-item { padding: 11px 12px; }
+  .event-row { padding: 12px; }
+}
+
+/* No hover: whatever hover reveals is always shown. */
+@media (hover: none) {
+  .tile-actions { opacity: 1; }
+  .list-item .acts { display: flex; }
+  .tile-btn:hover { transform: none; border-color: var(--line2); box-shadow: var(--lift); }
+  .tile-btn.on:hover { border-color: var(--mint); box-shadow: 0 0 0 2px var(--mint) inset; }
+  .pcard:hover { transform: none; }
+  .play-hud .kbd, .search-btn .kbd, .rail-btn[aria-label='Keyboard shortcuts'] { display: none; }
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  :root { --nav-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
+
+  /* ---------- Home ---------- */
+  .home-inner { padding: calc(22px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+  .home-inner > header { flex-wrap: wrap; gap: 14px; }
+  .brand h1 { font-size: 28px; }
+  .home h2 { margin-top: 26px; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .pcard { padding: 11px; border-radius: 16px; }
+  .pcard .thumb { height: 84px; }
+
+  /* ---------- Top bar ---------- */
+  .topbar { display: flex; height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0 4px; gap: 6px; }
+  .tb-side { flex: none; gap: 2px; }
+  /* Start-aligned behind an auto-margin spacer: right-aligned when it fits, still scrollable to its first item when not. */
+  .tb-side.end { flex: 1; min-width: 0; gap: 4px; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .tb-side.end::before { content: ''; margin-left: auto; }
+  .tb-side.end::-webkit-scrollbar { display: none; }
+  .tb-center { flex: none; }
+  .topbar .title, .topbar .title-field, .topbar .sep, .search-btn, .ask-btn { display: none; }
+  .topbar .logo-btn svg { width: 26px; height: 26px; }
+  .play-btn { min-width: 0; padding: 7px 14px; font-size: 14px; }
+  .topbar .btn.icon { min-width: 34px; padding: 5px; }
+  .save { font-size: 0; gap: 0; }
+  .save.cannot { font-size: 12px; gap: 4px; }
+  .topbar .btn:not(.play-btn):not(.icon) { padding: 6px 9px; }
+
+  /* ---------- Work area: canvas on top, section bar at the bottom ---------- */
+  .work { position: relative; flex-direction: column; }
+  .stage { order: 1; }
+  .rail { order: 2; width: auto; height: var(--nav-h); flex-direction: row; align-items: stretch; gap: 2px; padding: 4px 6px env(safe-area-inset-bottom, 0px); border-right: 0; border-top: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; }
+  .rail-group, .rail > .grow { display: none; }
+  .rail-btn { flex: none; min-width: 58px; justify-content: center; padding: 5px 4px 4px; font-size: 10.5px; }
+  .rail-btn.small { padding: 5px 4px; }
+  .rail-btn.on::before { left: 14px; right: 14px; top: -5px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
+  .rail-btn .count { right: 4px; }
+
+  /* Drawer and inspector: sheets that slide up over the canvas. */
+  .drawer, :root .inspector:not(.collapsed) {
+    position: absolute; left: 0; right: 0; bottom: var(--nav-h); height: min(62%, 560px); width: auto !important; z-index: 15;
+    border: 0; border-top: 1px solid var(--line2); border-radius: 20px 20px 0 0; box-shadow: 0 -24px 60px -20px #000; animation: sheet-in .22s var(--ease);
+  }
+  :root .inspector:not(.collapsed) { z-index: 16; }
+  @keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
+  .drawer-head, .insp-head { position: relative; padding-top: 16px; }
+  .drawer-head::before, .insp-head::before { content: ''; position: absolute; left: 50%; top: 6px; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--line2); }
+  .drawer-head .btn.icon .icon { transform: rotate(-90deg); }
+  .insp-head .btn.icon .icon { transform: rotate(90deg); }
+  .resizer { display: none; }
+  .panel-body { padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; }
+
+  /* Closed inspector: a pill above the bar instead of a strip down the side. */
+  .inspector.collapsed { position: absolute; right: 10px; bottom: calc(var(--nav-h) + 10px); width: auto; z-index: 14; border: 1px solid var(--line2); border-radius: 99px; box-shadow: var(--float); overflow: hidden; }
+  .insp-reopen { flex-direction: row; padding: 9px 15px 9px 11px; color: var(--ink); }
+  .insp-reopen span { writing-mode: horizontal-tb; letter-spacing: 0; }
+  .insp-reopen .icon { transform: rotate(90deg); }
+
+  .zoomer { right: auto; left: 10px; bottom: 10px; }
+  .toolbar { padding: 6px 8px; min-height: 44px; }
+  .scene-tabs { padding: 5px 6px 0; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+  .toast { bottom: calc(var(--nav-h) + 14px); max-width: 92vw; text-align: center; }
+
+  /* ---------- Dialogs slide up from the bottom ---------- */
+  .dialog, .dialog.wide, .dialog.shortcut-sheet {
+    left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 92dvh; transform: none;
+    border-radius: 22px 22px 0 0; padding: 20px 16px calc(18px + env(safe-area-inset-bottom, 0px)); animation: sheet-in .22s var(--ease);
+  }
+  .dialog .actions { flex-wrap: wrap; }
+  .dialog .actions .btn { flex: 1 1 auto; }
+  .palette { top: calc(8px + env(safe-area-inset-top, 0px)); width: calc(100vw - 16px); max-height: 75dvh; }
+  .palette-foot { display: none; }
+  :root .assist { top: 0; left: 0; transform: none; width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); }
+  :root .board { inset: 0; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); }
+  :root .board-head { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  :root .board-body { padding: 12px 10px 40px; }
+  :root .graph { flex-direction: column; gap: 22px; padding: 12px; }
+  :root .graph .col:first-of-type, :root .graph .col:last-child { flex: none; width: 100%; }
+  :root .node { min-width: 0; max-width: none; }
+  :root .tmenu { width: calc(100vw - 16px); max-height: 70dvh; }
+  .pop { max-width: calc(100vw - 16px); max-height: 60dvh; }
+  :root .set-ctl input[type='range'] { width: 96px; }
+  :root .set-ctl select.field { max-width: 150px; }
+  .tour-card { width: min(320px, calc(100vw - 24px)); }
+
+  /* Pixel editor: tools in a row, the board, then colours and frames. */
+  .pixel { grid-template-columns: 1fr; grid-template-rows: auto minmax(240px, 1fr) auto; height: calc(92dvh - 120px); }
+  .pixel .tools { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .pixel .tools hr { display: none; }
+  .pixel .tools .btn { flex: none; }
+  .pixel .pixel-side { max-height: 32dvh; }
+  .swatches { grid-template-columns: repeat(10, 1fr); }
+
+  /* ---------- Play ---------- */
+  .play-hud { top: 8px; }
+  /* Show-me lives inside the (small) game box; on a phone its panel and bin belong to the screen. */
+  .showme-side { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 50dvh; z-index: 30; border-left: 0; border-top: 1px solid var(--line2); border-radius: 18px 18px 0 0; box-shadow: 0 -20px 50px -20px #000; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .bin { position: fixed; left: 10px; top: calc(62px + env(safe-area-inset-top, 0px)); bottom: auto; width: 64px; height: 64px; font-size: 26px; }
+  .play-wrap:has(.showme-side) { align-content: start; padding-top: 8px; }
+}
+@media (max-width: 380px) {
+  /* The smallest phones: Play/Stop keep only their icon so Help and Export still fit. */
+  .play-btn { font-size: 0; gap: 0; padding: 8px 14px; }
+}
+
+/* A phone on its side: sheets become side panels so the canvas keeps its height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .drawer, :root .inspector:not(.collapsed) { top: 0; height: auto; width: min(380px, 48vw) !important; border-top: 0; box-shadow: 0 0 60px -20px #000; animation: none; }
+  .drawer { right: auto; border-right: 1px solid var(--line2); border-radius: 0 18px 0 0; }
+  :root .inspector:not(.collapsed) { left: auto; border-left: 1px solid var(--line2); border-radius: 18px 0 0 0; }
+  .drawer-head::before, .insp-head::before { display: none; }
+  .drawer-head, .insp-head { padding-top: 10px; }
+  .drawer-head .btn.icon .icon { transform: none; }
+  .insp-head .btn.icon .icon { transform: none; }
+  .showme-side { top: calc(52px + env(safe-area-inset-top, 0px)); left: auto; height: auto; width: min(360px, 46vw); border-top: 0; border-left: 1px solid var(--line2); border-radius: 0; }
+  .play-wrap:has(.showme-side) { align-content: center; justify-content: start; padding: 0 0 0 8px; }
+}

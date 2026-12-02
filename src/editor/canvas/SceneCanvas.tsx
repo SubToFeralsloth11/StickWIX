@@ -4,10 +4,11 @@ import { PixiRenderer } from '@/runtime/render/pixi-renderer';
 import type { GameView } from '@/runtime/render/renderer';
 import type { Library } from '../assets/library';
 import { editorStore, useEditor } from '../store';
-import { setUI, useUI, type Tool } from '../ui-state';
+import { isCompact, setUI, useUI, type Tool } from '../ui-state';
 import * as ops from '../store/world-ops';
 import { buildEditWorld, objectAt, objectBox } from './edit-view';
-import { DROP_HANDLERS, readDragPayload } from './drop';
+import { DROP_HANDLERS, readDragPayload, type DropPayload } from './drop';
+import { useTouchDrop } from '../touch-drag';
 import { toast } from '../toast';
 
 /** Extra layers drawn over the canvas (e.g. the screen UI layer editor). */
@@ -46,6 +47,9 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
   const scene = project.scenes.find((s) => s.id === sceneId) ?? project.scenes[0]!;
   const viewport = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  /** Fingers on the canvas (client px), and the pinch they make: start spread, zoom and the scene point between them. */
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; zoom: number; at: { x: number; y: number } } | null>(null);
   const [renderer, setRenderer] = useState<PixiRenderer | null>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [zoom, setZoom] = useState(1);
@@ -173,9 +177,27 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
     return d ? { x: d.x + (e.clientX - d.cx) / zoom, y: d.y + (e.clientY - d.cy) / zoom } : toScene(e.clientX, e.clientY);
   };
 
+  /** Midpoint and spread of the first two fingers. */
+  const twoFingers = () => {
+    const [a, b] = [...touches.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (playing) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size >= 2) {
+        // A second finger drops whatever the first one started: two fingers pinch to zoom and drag to pan.
+        const f = twoFingers();
+        pinch.current = { d: f.d, zoom, at: toScene(f.x, f.y) };
+        down.current = null;
+        setDrag(null);
+        return;
+      }
+      if (pinch.current) return;
+    }
     const p = toScene(e.clientX, e.clientY);
     down.current = { cx: e.clientX, cy: e.clientY, x: p.x, y: p.y };
     setCursor(p);
@@ -203,7 +225,8 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
         if (!readOnly && ids.includes(hit)) setDrag({ mode: 'move', sx: p.x, sy: p.y, ids });
       } else {
         if (!e.shiftKey) select([]);
-        setDrag({ mode: 'marquee', sx: p.x, sy: p.y });
+        // One finger on empty space pans (a phone has no space bar or middle button); a mouse draws a selection box.
+        setDrag(e.pointerType === 'touch' ? { mode: 'pan', sx: e.clientX, sy: e.clientY, cam } : { mode: 'marquee', sx: p.x, sy: p.y });
       }
       return;
     }
@@ -220,6 +243,16 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current) {
+      if (touches.current.size < 2) return;
+      const f = twoFingers();
+      const z = Math.min(4, Math.max(0.15, (pinch.current.zoom * f.d) / pinch.current.d));
+      const r = viewport.current!.getBoundingClientRect();
+      setZoom(z);
+      setCam({ x: pinch.current.at.x - (f.x - r.left) / z, y: pinch.current.at.y - (f.y - r.top) / z });
+      return;
+    }
     const p = dragPoint(e);
     setCursor(p);
     if (!drag) return;
@@ -232,7 +265,16 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
     } else if (drag.mode === 'rect') setDrag({ ...drag, to: cellAt(p) });
   };
 
+  /** A finger lifted or the browser took the pointer back: forget it, and end the pinch once every finger is up. */
+  const releaseTouch = (e: React.PointerEvent) => {
+    touches.current.delete(e.pointerId);
+    if (!pinch.current) return false;
+    if (!touches.current.size) pinch.current = null;
+    return true;
+  };
+
   const onPointerUp = (e: React.PointerEvent) => {
+    if (releaseTouch(e)) return;
     const p = dragPoint(e);
     down.current = null;
     const d = drag;
@@ -311,24 +353,35 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
     return () => el.removeEventListener('wheel', stop);
   }, []);
 
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    const payload = readDragPayload(e);
+  /** Adds what was dropped (art, a Kind, a preset) at a client point and selects it. */
+  const dropAt = (payload: DropPayload | null, clientX: number, clientY: number) => {
     if (!payload || readOnly) return;
     const handler = DROP_HANDLERS[payload.type];
     if (!handler) return;
-    const ids = handler(payload, toScene(e.clientX, e.clientY), { project, sceneId: scene.id, snap: grid });
+    const ids = handler(payload, toScene(clientX, clientY), { project, sceneId: scene.id, snap: grid });
     if (ids && ids.length) {
       select(ids.map((id) => ({ kind: 'object', id })));
       setUI({ tool: 'select', rightTab: 'inspect' });
     }
   };
+  useTouchDrop<DropPayload>(viewport, (d) => dropAt(d.payload, d.clientX, d.clientY));
 
-  const fit = () => {
-    const z = Math.min(size.w / (scene.width + 64), size.h / (scene.height + 64), 2);
+  /** Zooms and centres so a box from the scene's top-left corner fills the view. */
+  const fitBox = (w: number, h: number) => {
+    const z = Math.min(size.w / (w + 64), size.h / (h + 64), 2);
     setZoom(z);
-    setCam({ x: -(size.w / z - scene.width) / 2, y: -(size.h / z - scene.height) / 2 });
+    setCam({ x: -(size.w / z - w) / 2, y: -(size.h / z - h) / 2 });
   };
+  const fit = () => fitBox(scene.width, scene.height);
+
+  // A phone opens each scene with the first screenful in view; at 100% it shows only a corner of it.
+  const fitted = useRef<string | null>(null);
+  useEffect(() => {
+    const measured = viewport.current?.clientWidth === size.w;
+    if (!renderer || !measured || fitted.current === scene.id || !isCompact()) return;
+    fitted.current = scene.id;
+    fitBox(Math.min(scene.width, project.settings.screenWidth), Math.min(scene.height, project.settings.screenHeight));
+  }, [renderer, size, scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kinds = new Map(project.kinds.map((k) => [k.id, k]));
   const sceneTL = toView(0, 0);
@@ -395,15 +448,24 @@ export function SceneCanvas({ project, lib }: { project: Project; lib: Library }
         ref={viewport}
         className={vpClass}
         data-testid="scene-canvas"
+        data-touchdrop
         data-tour="canvas"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={(e) => {
+          releaseTouch(e);
+          down.current = null;
+          setDrag(null);
+        }}
         onPointerLeave={() => !drag && setCursor(null)}
         onWheel={onWheel}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={(e) => e.preventDefault()}
-        onDrop={onDrop}
+        onDrop={(e) => {
+          e.preventDefault();
+          dropAt(readDragPayload(e), e.clientX, e.clientY);
+        }}
       >
         <div ref={host} style={{ position: 'absolute', inset: 0 }} />
         <div className="overlay">

@@ -54,8 +54,8 @@ export function PixelEditorHost({ project, lib }: { project: Project; lib: Libra
   return <PixelEditor key={open} project={project} lib={lib} asset={asset as Extract<Asset, { kind: 'image' }> | null} onClose={closePixelEditor} />;
 }
 
-/** Board size on screen: whole-number zoom that fits about 440 px. */
-const fitZoom = (w: number, h: number) => Math.max(2, Math.floor(440 / Math.max(w, h)));
+/** Board size on screen: whole-number zoom that fits about 440 px, or the width of a phone. */
+const fitZoom = (w: number, h: number) => Math.max(2, Math.floor(Math.min(440, window.innerWidth - 56) / Math.max(w, h)));
 
 /** The pixel editor (FR-033): draw multi-frame sprites 8×8 to 128×128 and save them as a look. */
 export function PixelEditor({ project, lib, asset, onClose }: { project: Project; lib: Library; asset: Extract<Asset, { kind: 'image' }> | null; onClose: () => void }) {

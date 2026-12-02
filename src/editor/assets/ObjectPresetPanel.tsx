@@ -6,6 +6,7 @@ import { editorStore, useEditor } from '../store';
 import { setUI } from '../ui-state';
 import { FrameImg } from './AssetBrowser';
 import './preset-drop';
+import { touchDragProps } from '../touch-drag';
 
 const GENRE_LABEL: Record<Genre, string> = { platformer: 'Platformer', topdown: 'Top-down', clicker: 'Clicker' };
 
@@ -40,7 +41,7 @@ export function ObjectPresetPanel({ lib }: PanelProps) {
         </select>
       </div>
       <p className="dim" style={{ margin: 0, fontSize: 12 }}>
-        Drag a ready-made object onto the scene. It comes with its stickers and rules.
+        Drag a ready-made object onto the scene (on a touch screen: tap it, or hold it and drag). It comes with its stickers and rules.
       </p>
       <div className="section">
         <h4>{genre === 'all' ? 'Ready-made objects' : GENRE_LABEL[genre]}</h4>
@@ -53,6 +54,7 @@ export function ObjectPresetPanel({ lib }: PanelProps) {
                 className="tile-btn"
                 draggable
                 onDragStart={(e) => setDragPayload(e, { type: 'preset', presetId: preset.id })}
+                {...touchDragProps({ type: 'preset', presetId: preset.id }, () => placeCentre(preset))}
                 onDoubleClick={() => placeCentre(preset)}
                 title={`${preset.name}: ${preset.description}`}
                 data-testid={`preset-${preset.id}`}

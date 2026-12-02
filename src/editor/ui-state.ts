@@ -11,6 +11,14 @@ export const INSPECTOR_MAX = 640;
 const WIDTH_KEY = 'stickwix.inspectorWidth';
 const OPEN_KEY = 'stickwix.inspectorOpen';
 
+/**
+ * Phone-sized window. The drawer and the inspector become sheets over the canvas there, so only
+ * one is open at a time and both start closed; the desktop layout is not remembered from it.
+ */
+export const COMPACT_QUERY = '(max-width: 760px), (max-height: 500px)';
+export const isCompact = () => typeof matchMedia === 'function' && matchMedia(COMPACT_QUERY).matches;
+const compactAtStart = isCompact();
+
 function stored(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -63,10 +71,10 @@ export const useUI = create<UIState>(() => ({
   tool: 'select',
   tileIndex: 0,
   snap: true,
-  leftTab: 'art',
+  leftTab: compactAtStart ? '' : 'art',
   rightTab: 'inspect',
-  section: 'art',
-  inspectorOpen: stored(OPEN_KEY) !== '0',
+  section: compactAtStart ? null : 'art',
+  inspectorOpen: !compactAtStart && stored(OPEN_KEY) !== '0',
   inspectorWidth: clampInspector(Number(stored(WIDTH_KEY)) || 360),
   overlay: null,
   playing: false,
@@ -77,13 +85,15 @@ export const useUI = create<UIState>(() => ({
 }));
 
 useUI.subscribe((s, prev) => {
+  if (isCompact()) return;
   if (s.inspectorOpen !== prev.inspectorOpen || s.inspectorWidth !== prev.inspectorWidth) persistLayout(s.inspectorWidth, s.inspectorOpen);
 });
 
 /**
  * Updates view state. `leftTab`/`rightTab` (still set all over the editor, e.g. "Show me where")
  * and `section` (the rail) are kept in step: asking for any section opens it in the drawer, and
- * asking for `rightTab: 'inspect'` opens the inspector without closing the drawer.
+ * asking for `rightTab: 'inspect'` opens the inspector without closing the drawer (on a phone it does
+ * close it, and opening a section hides the inspector).
  */
 export const setUI = (patch: Partial<UIState>) => {
   const p = { ...patch };
@@ -102,6 +112,10 @@ export const setUI = (patch: Partial<UIState>) => {
   } else if (p.rightTab) {
     p.section = p.rightTab;
     p.leftTab = '';
+  }
+  if (isCompact()) {
+    if (p.section) p.inspectorOpen = false;
+    else if (p.inspectorOpen) Object.assign(p, { section: null, leftTab: '', rightTab: 'inspect' });
   }
   useUI.setState(p);
 };

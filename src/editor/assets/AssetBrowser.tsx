@@ -7,6 +7,7 @@ import { setUI } from '../ui-state';
 import { ASSET_TOOLS } from './asset-tools';
 import { MyAssetActions } from './MyAssetActions';
 import './place';
+import { touchDragProps } from '../touch-drag';
 
 const CATEGORY_LABEL: Record<string, string> = {
   mine: 'My art',
@@ -57,7 +58,7 @@ export function AssetBrowser({ project, lib }: PanelProps) {
         <T key={i} project={project} lib={lib} />
       ))}
       <p className="dim" style={{ margin: 0, fontSize: 12 }}>
-        Drag a picture onto the scene to make an object.
+        Drag a picture onto the scene to make an object. On a touch screen, tap it, or hold it and drag.
       </p>
       {project.kinds.length > 0 && (
         <div className="section">
@@ -69,6 +70,7 @@ export function AssetBrowser({ project, lib }: PanelProps) {
                 className="tile-btn"
                 draggable
                 onDragStart={(e) => setDragPayload(e, { type: 'kind', kindId: k.id })}
+                {...touchDragProps({ type: 'kind', kindId: k.id })}
                 onClick={() => {
                   editorStore.getState().select([{ kind: 'kind', id: k.id }]);
                   setUI({ rightTab: 'inspect' });
@@ -93,6 +95,7 @@ export function AssetBrowser({ project, lib }: PanelProps) {
                   className="tile-btn"
                   draggable
                   onDragStart={(e) => setDragPayload(e, { type: 'image', id: img.id, name: img.name, w: img.w, h: img.h })}
+                  {...touchDragProps({ type: 'image', id: img.id, name: img.name, w: img.w, h: img.h }, () => placeCentre(img))}
                   onDoubleClick={() => placeCentre(img)}
                   title={`${img.name} (${img.w}×${img.h}${img.frames > 1 ? `, ${img.frames} frames` : ''})`}
                   data-testid={`art-${img.id}`}

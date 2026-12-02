@@ -16,6 +16,7 @@ import { toast } from '../toast';
 import { noteShowMeRule } from '../tour/tour-state';
 import { RESERVED_KEYS, type PlayOverlayProps } from './PlayView';
 import { ShowMeConfirm } from './ShowMeConfirm';
+import { touchDragProps, useTouchDrop } from '../touch-drag';
 
 type Saved = { inst: Instance; x: number; y: number; hidden: boolean; lookId: string | null };
 
@@ -38,6 +39,8 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
   const drag = useRef<{ inst: Instance; ox: number; oy: number; sx: number; sy: number; moved: boolean } | null>(null);
   const [overBin, setOverBin] = useState(false);
   const binRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useTouchDrop<string>(layerRef, (d) => addGhost(d.payload, d.clientX, d.clientY));
   const world = game.scene.world;
   const cam = game.scene.camera;
 
@@ -102,6 +105,15 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return { x: (e.clientX - r.left) / scale + cam.x, y: (e.clientY - r.top) / scale + cam.y };
   };
+  /** "Make a new one appear": a ghost of the Kind centred where it was dropped. */
+  const addGhost = (kindId: string, clientX: number, clientY: number) => {
+    const k = project.kinds.find((x) => x.id === kindId);
+    const r = layerRef.current?.getBoundingClientRect();
+    if (!k || !r) return;
+    const at = { x: (clientX - r.left) / scale + cam.x - k.size.w / 2, y: (clientY - r.top) / scale + cam.y - k.size.h / 2 };
+    setGhosts((g) => [...g, { kindId, ...at }]);
+    log({ type: 'create', kindId, ...at });
+  };
   const inBin = (e: React.PointerEvent) => {
     const b = binRef.current?.getBoundingClientRect();
     return !!b && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
@@ -150,7 +162,9 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
       <div className="showme-frame" />
       {/* Interaction layer over the frozen game: drag things to move them or into the bin. */}
       <div
-        style={{ position: 'absolute', inset: 0, cursor: 'grab', zIndex: 8 }}
+        ref={layerRef}
+        data-touchdrop
+        style={{ position: 'absolute', inset: 0, cursor: 'grab', zIndex: 8, touchAction: 'none' }}
         data-testid="showme-layer"
         onPointerDown={(e) => {
           if (!session.trigger && !manual) {
@@ -197,13 +211,7 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          const kindId = e.dataTransfer.getData('application/x-stickwix-kind');
-          const k = project.kinds.find((x) => x.id === kindId);
-          if (!k) return;
-          const p = toWorld(e);
-          const at = { x: p.x - k.size.w / 2, y: p.y - k.size.h / 2 };
-          setGhosts((g) => [...g, { kindId, ...at }]);
-          log({ type: 'create', kindId, ...at });
+          addGhost(e.dataTransfer.getData('application/x-stickwix-kind'), e.clientX, e.clientY);
         }}
       >
         {ghosts.map((g, i) => {
@@ -260,7 +268,7 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
         🗑
       </div>
 
-      <div className="showme-side" style={{ position: 'fixed', top: 52, zIndex: 20, width: 360 }} data-testid="showme-panel">
+      <div className="showme-side" data-testid="showme-panel">
         <div className="row" style={{ marginBottom: 10 }}>
           <h3 style={{ margin: 0, flex: 1 }}>✋ Show me</h3>
           <button className="btn small" onClick={close}>
@@ -313,7 +321,7 @@ export function ShowMeOverlay({ game, project, lib, scale, stop }: PlayOverlayPr
                 <h4>Make a new one appear (drag onto the game)</h4>
                 <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(48px, 1fr))' }}>
                   {project.kinds.map((k) => (
-                    <div key={k.id} className="tile-btn" draggable onDragStart={(e) => e.dataTransfer.setData('application/x-stickwix-kind', k.id)} title={k.name}>
+                    <div key={k.id} className="tile-btn" draggable onDragStart={(e) => e.dataTransfer.setData('application/x-stickwix-kind', k.id)} {...touchDragProps(k.id)} title={k.name}>
                       {k.lookId && lib.url(k.lookId) ? <FrameImg url={lib.url(k.lookId)!} frames={lib.info(k.lookId)?.frames ?? 1} /> : '?'}
                     </div>
                   ))}
