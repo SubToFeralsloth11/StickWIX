@@ -207,6 +207,8 @@ export const Action = z.discriminatedUnion('type', [
   // Looks and motion
   z.object({ type: z.literal('setProp'), target: Target, p: SettableProp, op: z.enum(['add', 'subtract', 'set']), amount: Num }),
   z.object({ type: z.literal('turn'), target: Target, degrees: Num }),
+  z.object({ type: z.literal('moveForward'), target: Target, distance: Num }),
+  z.object({ type: z.literal('launch'), target: Target, angle: Num, speed: Num }),
   z.object({ type: z.literal('pointTowards'), target: Target, to: Place }),
   z.object({ type: z.literal('face'), target: Target, dir: z.enum(['left', 'right', 'flip']) }),
   z.object({ type: z.literal('tint'), target: Target, color: Hex.nullable() }),
@@ -259,6 +261,8 @@ export type Rule = z.infer<typeof Rule>;
 const at = { id: Id, x: z.number(), y: z.number() };
 /** How many ways a "pick one at random" / "take turns" box splits. */
 export const WireWays = z.number().int().min(2).max(8);
+/** Name of a function in a wire program ("Hurt", "Spawn wave"). */
+const WireName = z.string().trim().min(1).max(40);
 
 /**
  * One box in a wire program. Boxes pass the flow along wires from an output
@@ -278,6 +282,15 @@ export const WireNode = z.discriminatedUnion('type', [
   z.object({ ...at, type: z.literal('both') }),
   z.object({ ...at, type: z.literal('counter'), every: Num }),
   z.object({ ...at, type: z.literal('note'), text: z.string().max(300) }),
+  z.object({ ...at, type: z.literal('forEach'), kindId: RefBlank }),
+  z.object({ ...at, type: z.literal('pick'), kindId: RefBlank, mode: z.enum(['nearest', 'farthest', 'random', 'oldest', 'newest']), from: Target.optional() }),
+  z.object({ ...at, type: z.literal('while'), join: z.enum(['all', 'any']).default('all'), conds: z.array(Condition).min(1).max(8), gap: Num }),
+  z.object({ ...at, type: z.literal('switch'), value: Num, mode: z.enum(['eq', 'atLeast']).default('eq'), cases: z.array(z.number()).min(1).max(8) }),
+  z.object({ ...at, type: z.literal('frame') }),
+  z.object({ ...at, type: z.literal('stop'), forget: z.boolean().default(false) }),
+  z.object({ ...at, type: z.literal('func'), name: WireName }),
+  z.object({ ...at, type: z.literal('call'), name: WireName }),
+  z.object({ ...at, type: z.literal('relay') }),
 ]);
 export type WireNode = z.infer<typeof WireNode>;
 export type WireNodeType = WireNode['type'];

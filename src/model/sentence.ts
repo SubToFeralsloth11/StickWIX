@@ -83,14 +83,15 @@ export interface NameLookup {
  * Turns a rule into sentence segments: plain words and blanks (FR-015).
  * The editor renders blanks as picker chips; `sentenceText` joins them.
  */
-export function ruleSegments(rule: Rule, p: Project, names: NameLookup = {}): Segment[] {
+/** `extraBound`: Kinds "that [Kind]" may name besides the trigger's (wire boxes after "for each" / "pick"). */
+export function ruleSegments(rule: Rule, p: Project, names: NameLookup = {}, extraBound: Iterable<string> = []): Segment[] {
   const kinds = new Map(p.kinds.map((k) => [k.id, k.name]));
   const objects = new Map(p.scenes.flatMap((s) => s.objects.map((o) => [o.id, kinds.get(o.kindId) ?? 'object'] as const)));
   const ui = new Map(p.scenes.flatMap((s) => s.ui.map((u) => [u.id, u.name] as const)));
   const values = new Map([...p.values, ...p.kinds.flatMap((k) => k.values)].map((v) => [v.id, v.name]));
   const scenes = new Map(p.scenes.map((s) => [s.id, s.name]));
   const assets = new Map(p.assets.map((a) => [a.id, a.name]));
-  const blanks = ruleBlanks(rule, existingIds(p), new Map(p.scenes.flatMap((s) => s.objects.map((o) => [o.id, o.kindId] as const))));
+  const blanks = ruleBlanks(rule, existingIds(p), new Map(p.scenes.flatMap((s) => s.objects.map((o) => [o.id, o.kindId] as const))), extraBound);
 
   const out: Segment[] = [];
   let part: Part | undefined;
@@ -341,6 +342,11 @@ export function ruleSegments(rule: Rule, p: Project, names: NameLookup = {}): Se
         blank('choice', [...P, 'op'], VALUE_OP_PHRASE[a.op]); num(a.amount, [...P, 'amount']);
         break;
       case 'turn': target(a.target, [...P, 'target']); word('turns by'); num(a.degrees, [...P, 'degrees']); word('degrees'); break;
+      case 'moveForward': target(a.target, [...P, 'target']); word('moves forward'); num(a.distance, [...P, 'distance']); word('pixels'); break;
+      case 'launch':
+        target(a.target, [...P, 'target']); word('is launched at angle'); num(a.angle, [...P, 'angle']);
+        word('at speed'); num(a.speed, [...P, 'speed']);
+        break;
       case 'pointTowards': target(a.target, [...P, 'target']); word('points towards'); place(a.to, [...P, 'to']); break;
       case 'face': target(a.target, [...P, 'target']); blank('choice', [...P, 'dir'], a.dir === 'flip' ? 'turns around' : `faces ${a.dir}`); break;
       case 'tint':

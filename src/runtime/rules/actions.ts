@@ -198,6 +198,28 @@ export function runAction(a: Action, b: Binding, host: RuleHost, busy?: Busy): n
       if (d !== null) for (const i of targets(a, b, host)) setPropOf(i, 'rotation', i.rotation + d);
       return null;
     }
+    case 'moveForward': {
+      const d = evalNum(a.distance, b, host);
+      if (d === null) return null;
+      for (const i of targets(a, b, host)) {
+        const r = (i.rotation * Math.PI) / 180;
+        i.x += Math.cos(r) * d;
+        i.y += Math.sin(r) * d;
+      }
+      return null;
+    }
+    case 'launch': {
+      const deg = evalNum(a.angle, b, host);
+      const v = evalNum(a.speed, b, host);
+      if (deg === null || v === null) return null;
+      const r = (deg * Math.PI) / 180;
+      for (const i of targets(a, b, host)) {
+        i.vx = Math.cos(r) * v;
+        i.vy = Math.sin(r) * v;
+        if (v) i.body ||= i.solid === 'none';
+      }
+      return null;
+    }
     case 'pointTowards':
       for (const i of targets(a, b, host)) {
         const p = placePoint(a.to, b, host);

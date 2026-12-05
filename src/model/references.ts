@@ -119,9 +119,11 @@ export function partBlanks(parts: Record<string, unknown>, ids: Record<RefKind, 
 }
 
 /** Finds unset blanks and references to deleted things in a rule (FR-023). */
-export function ruleBlanks(rule: Rule, ids: Record<RefKind, Set<string>>, objectKinds?: Map<string, string>): Blank[] {
-  // "that [Kind]" outside the trigger needs the trigger to bind that Kind.
-  return partBlanks({ trigger: rule.trigger, conditions: rule.conditions, actions: rule.actions }, ids, triggerBinds(rule.trigger, objectKinds), ['conditions', 'actions']);
+export function ruleBlanks(rule: Rule, ids: Record<RefKind, Set<string>>, objectKinds?: Map<string, string>, extraBound: Iterable<string> = []): Blank[] {
+  // "that [Kind]" outside the trigger needs the trigger (or, in wire code, a "for each" / "pick" box) to bind that Kind.
+  const bound = triggerBinds(rule.trigger, objectKinds);
+  for (const k of extraBound) bound.add(k);
+  return partBlanks({ trigger: rule.trigger, conditions: rule.conditions, actions: rule.actions }, ids, bound, ['conditions', 'actions']);
 }
 
 function* walkThat(node: unknown, path: (string | number)[]): Generator<{ path: (string | number)[]; kindId: string }> {

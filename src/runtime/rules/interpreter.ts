@@ -4,7 +4,7 @@ import { allGraphs, graphStates, wiresOut } from '../../model/wires';
 import type { RuntimeEvent } from '../types';
 import { runAction, type Busy } from './actions';
 import { checkCondition, checkConditions } from './conditions';
-import { evalNum, type Binding, type RuleHost } from './host';
+import { centerOf, evalNum, resolveTarget, type Binding, type RuleHost } from './host';
 import { Scheduler } from './scheduler';
 import { matchTrigger, triggerTypesFor } from './triggers';
 
@@ -21,8 +21,13 @@ interface WireProg {
   nodes: Map<string, WireNode>;
   out: Map<string, WireLink[]>;
   ok: Set<string>;
+  /** Function boxes by name, for "call" boxes. */
+  funcs: Map<string, string[]>;
   steps: number;
 }
+
+/** A wait so short it ends at the next step ("wait one frame"). */
+const NEXT_FRAME = 1e-6;
 
 interface Live {
   /** Rule id, or wire program id. */
@@ -55,6 +60,8 @@ export class Interpreter {
   private progs: WireProg[] = [];
   /** What memory boxes (once, take turns, cooldown, gate, both, counter) remember, per program, box and object. */
   private memory = new Map<string, unknown>();
+  /** Bumped by a "stop" box: waits started before it (per program and object) are dropped. */
+  private gens = new Map<string, number>();
   private nesting = 0;
 
   constructor(project: Project, sceneId: string, private readonly host: RuleHost) {
@@ -75,8 +82,10 @@ export class Interpreter {
         nodes: new Map(graph.nodes.map((n) => [n.id, n])),
         out: wiresOut(graph),
         ok: new Set(graph.nodes.filter((n) => st.get(n.id)?.state === 'ok').map((n) => n.id)),
+        funcs: new Map(),
         steps: 0,
       };
+      for (const n of graph.nodes) if (n.type === 'func') prog.funcs.set(n.name, [...(prog.funcs.get(n.name) ?? []), n.id]);
       this.progs.push(prog);
       // "When" boxes start flows in top-to-bottom order.
       const starts = graph.nodes.filter((n) => n.type === 'when' && prog.ok.has(n.id)).sort((a, b) => a.y - b.y || a.x - b.x);
@@ -236,11 +245,16 @@ export class Interpreter {
     const n = prog.nodes.get(id)!;
     const host = this.host;
     const key = `${prog.id}:${id}:${b.self ?? ''}`;
+    const genKey = `${prog.id}:${b.self ?? ''}`;
+    const gen = this.gens.get(genKey) ?? 0;
+    /** Still the same run: no "stop" box since, and the objects it is about still exist. */
+    const live = () => (this.gens.get(genKey) ?? 0) === gen && !this.gone(b);
     const later = (secs: number, then: () => void) =>
       this.scheduler.at(host.time + secs, () => {
-        if (!this.gone(b)) then();
+        if (live()) then();
       });
-    const out = (p: string, bz = busy) => this.fire(prog, id, p, b, bz);
+    const out = (p: string, bz = busy, bb = b) => this.fire(prog, id, p, bb, bz);
+    const copy = () => ({ until: busy.until, anims: [...busy.anims] });
     this.nesting++;
     this.stack.push(prog.id);
     try {
@@ -254,7 +268,7 @@ export class Interpreter {
           if (a.type === 'waitUntil' || a.type === 'waitDone') {
             const ready = a.type === 'waitUntil' ? () => checkCondition(a.cond, b, host) : () => this.idle(busy);
             if (ready()) return out('next');
-            this.waiters.push({ ready, resume: () => !this.gone(b) && out('next') });
+            this.waiters.push({ ready, resume: () => live() && out('next') });
             return;
           }
           if (a.type === 'together') return out('next');
@@ -265,7 +279,6 @@ export class Interpreter {
         case 'repeat': {
           const times = Math.max(0, Math.min(MAX_WIRE_STEPS, Math.floor(evalNum(n.times, b, host) ?? 0)));
           const gap = evalNum(n.gap, b, host) ?? 0;
-          const copy = () => ({ until: busy.until, anims: [...busy.anims] });
           if (gap <= 0) {
             for (let i = 0; i < times && !host.sceneChanging; i++) out('each', copy());
             return out('done');
@@ -317,6 +330,69 @@ export class Interpreter {
         }
         case 'note':
           return;
+        case 'relay':
+        case 'func':
+          return out('next');
+        case 'frame':
+          return void later(NEXT_FRAME, () => out('next'));
+        case 'call': {
+          for (const f of prog.funcs.get(n.name) ?? []) {
+            if (host.sceneChanging) return;
+            this.enter(prog, f, 'in', b, copy());
+          }
+          return out('next');
+        }
+        case 'stop': {
+          this.gens.set(genKey, gen + 1);
+          if (n.forget) {
+            const self = `:${b.self ?? ''}`;
+            for (const k of [...this.memory.keys()]) if (k.startsWith(`${prog.id}:`) && k.endsWith(self)) this.memory.delete(k);
+          }
+          return out('next');
+        }
+        case 'forEach': {
+          const kindId = n.kindId as string;
+          for (const inst of host.world.byKind(kindId).slice()) {
+            if (host.sceneChanging) return;
+            if (host.world.get(inst.id) !== inst) continue;
+            out('each', copy(), { ...b, that: new Map(b.that).set(kindId, inst.id) });
+          }
+          return out('done');
+        }
+        case 'pick': {
+          const kindId = n.kindId as string;
+          let list = host.world.byKind(kindId);
+          let found = list[0];
+          if (n.mode === 'newest') found = list[list.length - 1];
+          else if (n.mode === 'random') found = list[Math.floor(host.rng() * list.length)];
+          else if (n.mode === 'nearest' || n.mode === 'farthest') {
+            const from = n.from ? resolveTarget(n.from, b, host)[0] : undefined;
+            if (!from) return out('none');
+            list = list.filter((i) => i !== from);
+            const c = centerOf(from);
+            const dist = (i: (typeof list)[number]) => {
+              const p = centerOf(i);
+              return (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
+            };
+            found = undefined;
+            for (const i of list) if (!found || (n.mode === 'nearest' ? dist(i) < dist(found) : dist(i) > dist(found))) found = i;
+          }
+          return found ? out('found', busy, { ...b, that: new Map(b.that).set(kindId, found.id) }) : out('none');
+        }
+        case 'while': {
+          const gap = Math.max(NEXT_FRAME, evalNum(n.gap, b, host) ?? 0);
+          const step = () => {
+            if (!checkConditions({ join: n.join, items: n.conds }, b, host)) return out('done');
+            out('each', copy());
+            later(gap, step);
+          };
+          return step();
+        }
+        case 'switch': {
+          const v = evalNum(n.value, b, host);
+          const i = v === null ? -1 : n.cases.findIndex((c) => (n.mode === 'eq' ? Math.abs(v - c) < 1e-9 : v + 1e-9 >= c));
+          return out(i < 0 ? 'else' : `c${i + 1}`);
+        }
       }
     } finally {
       this.stack.pop();

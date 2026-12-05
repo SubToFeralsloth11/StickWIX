@@ -14,6 +14,7 @@ export function inPorts(n: WireNode): Port[] {
   switch (n.type) {
     case 'when':
     case 'note':
+    case 'func':
       return [];
     case 'gate':
       return [{ id: 'in', label: 'try' }, { id: 'open', label: 'open' }, { id: 'close', label: 'close' }, { id: 'toggle', label: 'flip' }];
@@ -31,7 +32,21 @@ export function outPorts(n: WireNode): Port[] {
   switch (n.type) {
     case 'when':
     case 'do':
+    case 'frame':
+    case 'stop':
+    case 'func':
+    case 'call':
       return [{ id: 'next', label: 'then' }];
+    case 'relay':
+      return [{ id: 'next', label: '' }];
+    case 'forEach':
+      return [{ id: 'each', label: 'each one' }, { id: 'done', label: 'after' }];
+    case 'pick':
+      return [{ id: 'found', label: 'found' }, { id: 'none', label: 'none' }];
+    case 'while':
+      return [{ id: 'each', label: 'while true' }, { id: 'done', label: 'after' }];
+    case 'switch':
+      return [...n.cases.map((c, i) => ({ id: `c${i + 1}`, label: `${n.mode === 'eq' ? '=' : '≥'} ${c}` })), { id: 'else', label: 'other' }];
     case 'check':
       return [{ id: 'yes', label: 'yes' }, { id: 'no', label: 'no' }];
     case 'repeat':
@@ -88,25 +103,45 @@ export function wiresOut(g: WireGraph): Map<string, WireLink[]> {
   return out;
 }
 
+/** Boxes the flow can go to next from each box: along wires, and from a "call" box into its functions. */
+function nextBoxes(g: WireGraph): Map<string, string[]> {
+  const next = new Map<string, string[]>();
+  const push = (from: string, to: string) => next.set(from, [...(next.get(from) ?? []), to]);
+  for (const l of g.links) push(l.from, l.to);
+  for (const c of g.nodes) if (c.type === 'call') for (const f of g.nodes) if (f.type === 'func' && f.name === c.name) push(c.id, f.id);
+  return next;
+}
+
+/** Every box reachable from `start` (itself included). */
+function reachFrom(next: Map<string, string[]>, start: string): Set<string> {
+  const seen = new Set([start]);
+  const todo = [start];
+  while (todo.length)
+    for (const to of next.get(todo.pop()!) ?? []) if (!seen.has(to)) {
+      seen.add(to);
+      todo.push(to);
+    }
+  return seen;
+}
+
 /** Triggers of the "When" boxes whose flow can reach each box (a box no When reaches never runs). */
 export function reachingTriggers(g: WireGraph): Map<string, Trigger[]> {
-  const next = new Map<string, string[]>();
-  for (const l of g.links) next.set(l.from, [...(next.get(l.from) ?? []), l.to]);
+  const next = nextBoxes(g);
   const out = new Map<string, Trigger[]>();
   for (const w of g.nodes) {
     if (w.type !== 'when') continue;
-    const seen = new Set([w.id]);
-    const todo = [w.id];
-    while (todo.length) {
-      const id = todo.pop()!;
-      const list = out.get(id) ?? [];
-      list.push(w.trigger);
-      out.set(id, list);
-      for (const to of next.get(id) ?? []) if (!seen.has(to)) {
-        seen.add(to);
-        todo.push(to);
-      }
-    }
+    for (const id of reachFrom(next, w.id)) out.set(id, [...(out.get(id) ?? []), w.trigger]);
+  }
+  return out;
+}
+
+/** Kinds that "for each" and "pick" boxes upstream of each box bind, so "that [Kind]" works after them. */
+export function boxBinds(g: WireGraph): Map<string, Set<string>> {
+  const next = nextBoxes(g);
+  const out = new Map<string, Set<string>>();
+  for (const b of g.nodes) {
+    if ((b.type !== 'forEach' && b.type !== 'pick') || typeof b.kindId !== 'string') continue;
+    for (const id of reachFrom(next, b.id)) if (id !== b.id) out.set(id, (out.get(id) ?? new Set()).add(b.kindId));
   }
   return out;
 }
@@ -131,10 +166,11 @@ export function graphStates(p: Project): Map<string, Map<string, NodeState>> {
   const out = new Map<string, Map<string, NodeState>>();
   for (const { graph } of allGraphs(p)) {
     const reach = reachingTriggers(graph);
+    const binds = boxBinds(graph);
     const states = new Map<string, NodeState>();
     for (const n of graph.nodes) {
       const parts = nodeParts(n);
-      const bound = new Set<string>();
+      const bound = new Set<string>(binds.get(n.id));
       for (const t of n.type === 'when' ? [n.trigger] : reach.get(n.id) ?? []) for (const k of triggerBinds(t, objectKinds)) bound.add(k);
       const blanks = partBlanks(parts, ids, bound, Object.keys(parts).filter((k) => k !== 'trigger'));
       states.set(n.id, { state: ruleState(blanks), blanks, reached: reach.has(n.id) });

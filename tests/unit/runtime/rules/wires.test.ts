@@ -207,6 +207,122 @@ describe('wire programs', () => {
   });
 });
 
+describe('wire programs: objects, loops and functions', () => {
+  const coins = {
+    kinds: [{ id: 'hero' }, { id: 'coin' }],
+    objects: [
+      { id: 'h', kind: 'hero', x: 0, y: 0 },
+      { id: 'near', kind: 'coin', x: 100, y: 0 },
+      { id: 'far', kind: 'coin', x: 500, y: 0 },
+      { id: 'mid', kind: 'coin', x: 300, y: 0 },
+    ],
+  };
+  const destroyThat = (id: string): Box => ({ id, type: 'do', action: { type: 'destroy', target: { t: 'that', kindId: 'coin' } } });
+
+  it('"for each" runs once per object with "that [Kind]" bound to it, then "after"', () => {
+    const { game: g } = play(
+      prog(
+        [start, { id: 'each', type: 'forEach', kindId: 'coin' }, { id: 'far?', type: 'check', conds: [{ type: 'distance', a: { t: 'that', kindId: 'coin' }, b: { t: 'object', id: 'h' }, op: 'gt', amount: lit(200) }] }, destroyThat('kill'), add('after', 'A')],
+        ['w.next>each', 'each.each>far?', 'far?.yes>kill', 'each.done>after'],
+      ),
+      coins,
+    );
+    g.run(1);
+    expect(g.scene.world.byKind('coin').map((i) => i.id)).toEqual(['near']);
+    expect(vals(g)[0]).toBe(1);
+  });
+
+  it('"pick" finds the nearest / farthest object, and says "none" when there is nothing', () => {
+    const pick = (mode: string) =>
+      play(prog([start, { id: 'p', type: 'pick', kindId: 'coin', mode, from: { t: 'object', id: 'h' } }, destroyThat('kill'), add('none', 'A')], ['w.next>p', 'p.found>kill', 'p.none>none']), coins).game;
+    const near = pick('nearest');
+    near.run(1);
+    expect(near.scene.world.get('near')).toBeUndefined();
+    expect(near.scene.world.byKind('coin')).toHaveLength(2);
+    const far = pick('farthest');
+    far.run(1);
+    expect(far.scene.world.get('far')).toBeUndefined();
+    const empty = play(prog([start, { id: 'p', type: 'pick', kindId: 'coin', mode: 'random' }, add('none', 'A')], ['w.next>p', 'p.none>none']), { kinds: [{ id: 'coin' }] }).game;
+    empty.run(1);
+    expect(vals(empty)[0]).toBe(1);
+  });
+
+  it('"repeat while" runs every frame while its check holds, then "after"', () => {
+    const { game: g } = play(
+      prog([start, { id: 'loop', type: 'while', conds: [{ type: 'compare', value: { valueId: 'A' }, op: 'lt', to: lit(5) }], gap: lit(0) }, add('inc', 'A'), add('after', 'B')], ['w.next>loop', 'loop.each>inc', 'loop.done>after']),
+    );
+    // The scene-start flow runs before the first step, then once per step.
+    g.run(3);
+    expect(vals(g)).toEqual([4, 0, 0, 0]);
+    g.run(10);
+    expect(vals(g)).toEqual([5, 1, 0, 0]);
+  });
+
+  it('"switch" goes out of the matching case, the first it is at least, or "other"', () => {
+    const run = (mode: string, v: number) => {
+      const { game: g } = play(prog([start, { id: 's', type: 'switch', value: lit(v), mode, cases: [10, 5, 1] }, add('a', 'A'), add('b', 'B'), add('c', 'C'), add('d', 'D')], ['w.next>s', 's.c1>a', 's.c2>b', 's.c3>c', 's.else>d']));
+      g.run(1);
+      return vals(g);
+    };
+    expect(run('eq', 5)).toEqual([0, 1, 0, 0]);
+    expect(run('eq', 7)).toEqual([0, 0, 0, 1]);
+    expect(run('atLeast', 7)).toEqual([0, 1, 0, 0]);
+    expect(run('atLeast', 0)).toEqual([0, 0, 0, 1]);
+  });
+
+  it('"wait one frame" in a loop runs once per frame; "stop" ends it', () => {
+    const { game: g } = play(
+      prog(
+        [start, add('inc', 'A'), { id: 'f', type: 'frame' }, when('k', { type: 'key', key: 'KeyS', mode: 'pressed' }), { id: 'stop', type: 'stop', forget: false }, { id: 'dot', type: 'relay' }],
+        ['w.next>dot', 'dot.next>inc', 'inc.next>f', 'f.next>inc', 'k.next>stop'],
+      ),
+    );
+    g.run(10);
+    expect(vals(g)[0]).toBe(11);
+    press(g, 'KeyS');
+    const at = vals(g)[0];
+    g.run(10);
+    expect(vals(g)[0]).toBe(at);
+    expect(g.diagnostics).toEqual([]);
+  });
+
+  it('"call" runs the named function with the caller\'s objects, then goes on; recursion is cut', () => {
+    const { game: g } = play(
+      prog(
+        [start, { id: 'p', type: 'pick', kindId: 'coin', mode: 'nearest', from: { t: 'object', id: 'h' } }, { id: 'call', type: 'call', name: 'Take' }, add('then', 'B'), { id: 'fn', type: 'func', name: 'Take' }, destroyThat('kill'), add('count', 'A')],
+        ['w.next>p', 'p.found>call', 'call.next>then', 'fn.next>kill', 'kill.next>count'],
+      ),
+      coins,
+    );
+    g.run(1);
+    expect(g.scene.world.get('near')).toBeUndefined();
+    expect(vals(g)).toEqual([1, 1, 0, 0]);
+    const rec = play(prog([start, { id: 'call', type: 'call', name: 'F' }, { id: 'fn', type: 'func', name: 'F' }, { id: 'again', type: 'call', name: 'F' }], ['w.next>call', 'fn.next>again'])).game;
+    rec.run(1);
+    expect(rec.diagnostics).toContainEqual({ type: 'runaway', ruleId: 'g1' });
+  });
+
+  it('"move forward" follows the rotation and "launch" sets a speed at an angle', () => {
+    const { game: g } = play(
+      prog(
+        [
+          start,
+          { id: 'turn', type: 'do', action: { type: 'setProp', target: { t: 'object', id: 'h' }, p: 'rotation', op: 'set', amount: lit(90) } },
+          { id: 'fwd', type: 'do', action: { type: 'moveForward', target: { t: 'object', id: 'h' }, distance: lit(50) } },
+          { id: 'go', type: 'do', action: { type: 'launch', target: { t: 'object', id: 'c' }, angle: lit(180), speed: lit(120) } },
+        ],
+        ['w.next>turn', 'turn.next>fwd', 'w.next>go'],
+      ),
+      { kinds: [{ id: 'hero' }, { id: 'coin' }], objects: [{ id: 'h', kind: 'hero', x: 0, y: 0 }, { id: 'c', kind: 'coin', x: 300, y: 300 }] },
+    );
+    g.run(1);
+    const h = g.scene.world.get('h')!;
+    expect([Math.round(h.x), Math.round(h.y)]).toEqual([0, 50]);
+    const c = g.scene.world.get('c')!;
+    expect([Math.round(c.vx), Math.round(c.vy)]).toEqual([-120, 0]);
+  });
+});
+
 describe('wire program checks', () => {
   it('"that [Kind]" is fine where a When that binds the Kind reaches, broken elsewhere', () => {
     const p = project({ kinds: [{ id: 'hero' }, { id: 'coin' }] });
