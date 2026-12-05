@@ -56,7 +56,7 @@
 .wb-empty-card h3 { margin: 0 0 8px; font-size: 22px; }
 .c-when { color: var(--clay); } .c-check { color: var(--sun); } .c-do { color: var(--sky); }
 
-.wbox { position: absolute; min-width: 200px; max-width: 380px; cursor: move; user-select: none; background: linear-gradient(180deg, #2a2639, #221f2e); border: 1px solid var(--line2);
+.wbox { position: absolute; width: max-content; min-width: 200px; max-width: 380px; cursor: move; user-select: none; background: linear-gradient(180deg, #2a2639, #221f2e); border: 1px solid var(--line2);
   border-top: 3px solid var(--tone); border-radius: 14px; box-shadow: 0 0 22px -10px var(--tone), 0 10px 30px -14px #000; }
 .wbox.when { --tone: var(--clay); }
 .wbox.check { --tone: var(--sun); }
@@ -103,3 +103,16 @@ button.wbox-tag:hover { text-decoration: underline; }
 .wbox-body .w { margin-right: 4px; }
 .wbox-body .w.punct { margin-left: -4px; }
 .wb-wire .wb-glow, .wb-wire .wb-flow, .wb-temp { pointer-events: none; }
+.wbox.obj { --tone: var(--mint); }
+.wbox.func { --tone: var(--clay2); }
+.wbox.relay { --tone: var(--mut); min-width: 0; border-radius: 99px; }
+.wbox.relay .wbox-body { padding: 0 4px 6px; }
+.wbox.relay .wbox-head { padding: 2px 4px 0 8px; }
+.wb-pal.obj { --tone: var(--mint); }
+.wb-pal.func { --tone: var(--clay2); }
+.wbox-dot.p-forEach, .wbox-dot.p-pick { --tone: var(--mint); }
+.wbox-dot.p-func, .wbox-dot.p-call { --tone: var(--clay2); }
+.wbox-name { width: 150px; padding: 2px 8px; font-size: 13px; display: inline-block; }
+.wbox-sel { padding: 1px 6px; font-size: 12.5px; margin: 0 4px; width: auto; display: inline-block; }
+.wbox-cases { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.wbox-case { width: 58px; padding: 1px 6px; font-size: 12.5px; }

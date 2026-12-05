@@ -73,3 +73,22 @@ test('wire code: build a program from boxes and wires, and the example runs', as
   await page.getByRole('button', { name: 'Close wire code' }).click();
   await expect(page.getByTestId('open-owner-wires').first()).toBeVisible();
 });
+
+test('wire code: every kind of box can be added and shows its controls', async ({ page }) => {
+  await newGame(page, 'blank');
+  await openSection(page, 'rules');
+  await page.getByTestId('open-wire-code').click();
+  await page.getByTestId('new-wire-program').click();
+  await addFromMenu(page, 'when', 'scene starts');
+  for (const k of ['forEach', 'pick', 'while', 'switch', 'frame', 'relay', 'stop', 'func', 'call', 'repeat', 'random', 'gate', 'counter'])
+    await page.getByTestId(`wire-add-${k}`).click();
+  await expect(page.getByTestId('wire-box')).toHaveCount(14);
+  const [prog] = await programs(page);
+  // Each added box was wired after the previous one.
+  expect(prog!.links).toHaveLength(12);
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await page.screenshot({ path: 'test-results/wires-all-boxes.png' });
+  // A switch case can be added and the outputs follow.
+  await page.locator('[data-box="switch"]').getByRole('button', { name: 'Add a case' }).click();
+  await expect(page.locator('[data-box="switch"] .wbox-dot.out')).toHaveCount(5);
+});

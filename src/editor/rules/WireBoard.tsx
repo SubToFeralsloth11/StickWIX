@@ -5,7 +5,7 @@ import { ACTIONS, CONDITIONS, TRIGGERS, type Template } from '@/model/rule-templ
 import type { Project, Rule, Trigger, WireGraph, WireLink, WireNode } from '@/model/schema';
 import { ruleSegments, type Segment } from '@/model/sentence';
 import { FLOW_BOXES, type BoxFields } from '@/model/wire-templates';
-import { graphState, graphStates, inPorts, outPorts, reachingTriggers, type NodeState } from '@/model/wires';
+import { boxBinds, graphState, graphStates, inPorts, outPorts, reachingTriggers, type NodeState } from '@/model/wires';
 import type { Library } from '../assets/library';
 import { editorStore } from '../store';
 import * as W from '../store/wire-ops';
@@ -22,10 +22,12 @@ const ownerKey = (o: RuleOwner) => `${o.type}:${o.id ?? ''}`;
 const linkKey = (l: WireLink) => `${l.from}:${l.out}>${l.to}:${l.in}`;
 /** "At the same time" is what fanning a wire out to several boxes does, so it isn't offered as a box. */
 const DO_ACTIONS = Object.fromEntries(Object.entries(ACTIONS).filter(([k]) => k !== 'together')) as typeof ACTIONS;
+const PAL_TONE: Record<string, string> = { Notes: 'note', Objects: 'obj', Functions: 'func' };
 
 const TAG: Record<WireNode['type'], string> = {
   when: 'WHEN', check: 'CHECK', do: 'DO', repeat: 'REPEAT', random: 'RANDOM', cycle: 'TAKE TURNS', once: 'ONCE',
-  cooldown: 'COOLDOWN', gate: 'GATE', both: 'WAIT FOR BOTH', counter: 'EVERY NTH', note: 'NOTE',
+  cooldown: 'COOLDOWN', gate: 'GATE', both: 'WAIT FOR BOTH', counter: 'EVERY NTH', note: 'NOTE', forEach: 'FOR EACH', pick: 'PICK',
+  while: 'REPEAT WHILE', switch: 'SWITCH', frame: 'NEXT FRAME', stop: 'STOP', func: 'FUNCTION', call: 'CALL', relay: '•',
 };
 
 function graphsOf(p: Project, o: RuleOwner): WireGraph[] {
@@ -43,6 +45,7 @@ function graphsOf(p: Project, o: RuleOwner): WireGraph[] {
 function asRule(n: WireNode, trigger: Trigger): { rule: Rule; toBox: (path: (string | number)[]) => (string | number)[] } {
   const rule: Rule = { id: n.id, enabled: true, trigger, conditions: { join: 'all', items: [] }, actions: [] };
   const wait = (seconds: unknown) => ({ type: 'wait', seconds }) as Rule['actions'][number];
+  const kindAction = (kindId: unknown) => ({ type: 'create', kindId, place: { at: { x: { lit: 0 }, y: { lit: 0 } } } }) as Rule['actions'][number];
   switch (n.type) {
     case 'when':
       return { rule: { ...rule, trigger: n.trigger }, toBox: (p) => p };
@@ -56,6 +59,19 @@ function asRule(n: WireNode, trigger: Trigger): { rule: Rule; toBox: (path: (str
       return { rule: { ...rule, actions: [wait(n.seconds)] }, toBox: (p) => ['seconds', ...p.slice(3)] };
     case 'counter':
       return { rule: { ...rule, actions: [wait(n.every)] }, toBox: (p) => ['every', ...p.slice(3)] };
+    case 'switch':
+      return { rule: { ...rule, actions: [wait(n.value)] }, toBox: (p) => ['value', ...p.slice(3)] };
+    case 'while':
+      return {
+        rule: { ...rule, conditions: { join: n.join, items: n.conds }, actions: [wait(n.gap)] },
+        toBox: (p) => (p[0] === 'actions' ? ['gap', ...p.slice(3)] : p[1] === 'join' ? ['join'] : ['conds', ...p.slice(2)]),
+      };
+    case 'forEach':
+      return { rule: { ...rule, actions: [kindAction(n.kindId)] }, toBox: (p) => ['kindId', ...p.slice(3)] };
+    case 'pick': {
+      const from = { type: 'destroy', target: n.from ?? { t: 'unset' } } as Rule['actions'][number];
+      return { rule: { ...rule, actions: [kindAction(n.kindId), from] }, toBox: (p) => [p[1] === 0 ? 'kindId' : 'from', ...p.slice(3)] };
+    }
     default:
       return { rule, toBox: (p) => p };
   }
@@ -212,6 +228,7 @@ function GraphEditor({ graph, owner, project, lib, readOnly, states, runaway, on
   const drag = useRef<Drag | null>(null);
   const [wiring, setWiring] = useState<Extract<Drag, { kind: 'wire' }>['from'] | null>(null);
   const reach = useMemo(() => reachingTriggers(graph), [graph]);
+  const binds = useMemo(() => boxBinds(graph), [graph]);
   const state: RuleState = graphState(states);
 
   // Port dots are measured after every layout, so wires follow wrapping text, picker changes and dragging.
@@ -244,7 +261,7 @@ function GraphEditor({ graph, owner, project, lib, readOnly, states, runaway, on
     const outs = after ? outPorts(after) : [];
     const spot = after && outs.length ? { x: after.x + 320, y: after.y } : centre();
     // Step down past boxes already sitting there, so a new box never hides another.
-    while (graph.nodes.some((n) => Math.abs(n.x - spot.x) < 160 && Math.abs(n.y - spot.y) < 90)) spot.y += 110;
+    while (graph.nodes.some((n) => Math.abs(n.x - spot.x) < 260 && Math.abs(n.y - spot.y) < 210)) spot.y += 220;
     let id = '';
     edit('Add box', (d) => {
       id = W.addNode(d, graph.id, fields, spot.x, spot.y);
@@ -460,13 +477,13 @@ function GraphEditor({ graph, owner, project, lib, readOnly, states, runaway, on
             <PaletteMenu tone="when" label="When…" sub="starts a flow" templates={TRIGGERS} title="When…" onPick={(k) => add({ type: 'when', trigger: TRIGGERS[k as keyof typeof TRIGGERS].make() })} />
             <PaletteMenu tone="check" label="Check" sub="yes / no split" templates={CONDITIONS} title="Check if…" onPick={(k) => add({ type: 'check', join: 'all', conds: [CONDITIONS[k as keyof typeof CONDITIONS].make()] })} />
             <PaletteMenu tone="do" label="Do" sub="an action" templates={DO_ACTIONS} title="Do…" onPick={(k) => add({ type: 'do', action: ACTIONS[k as keyof typeof ACTIONS].make() })} />
-            {(['Flow', 'Memory', 'Notes'] as const).map((grp) => (
+            {(['Flow', 'Objects', 'Functions', 'Memory', 'Notes'] as const).map((grp) => (
               <section key={grp}>
                 <h6>{grp}</h6>
                 {Object.entries(FLOW_BOXES)
                   .filter(([, t]) => t.group === grp)
                   .map(([k, t]) => (
-                    <button key={k} className={`wb-pal ${k === 'note' ? 'note' : 'flow'}`} onClick={() => add(t.make())} title={t.help} data-testid={`wire-add-${k}`}>
+                    <button key={k} className={`wb-pal ${PAL_TONE[grp] ?? 'flow'}`} onClick={() => add(t.make())} title={t.help} data-testid={`wire-add-${k}`}>
                       {t.label}
                     </button>
                   ))}
@@ -484,6 +501,9 @@ function GraphEditor({ graph, owner, project, lib, readOnly, states, runaway, on
             <li>Shift-click to select several, ⌘/Ctrl D duplicates, Delete removes, ⌘/Ctrl A selects all.</li>
             <li>Scroll to move around, pinch or ⌘/Ctrl + scroll to zoom.</li>
             <li>Memory boxes (once, cooldown, gate, counter, take turns) remember separately for each object when the program belongs to a Kind.</li>
+            <li>“For each” and “pick” boxes let the boxes after them say “that [Kind]” for the object they found: use them to act on many objects, or on the nearest one.</li>
+            <li>A “function” box starts a flow with a name; “call” boxes run it and then go on, keeping their “this object” and “that [Kind]”. Functions can call each other.</li>
+            <li>“Repeat while”, “wait one frame” and wires that loop back make loops; “stop” cancels the waits and loops still going.</li>
           </ul>
         </details>
       </aside>
@@ -560,6 +580,7 @@ function GraphEditor({ graph, owner, project, lib, readOnly, states, runaway, on
                   readOnly={readOnly}
                   st={states.get(n.id)}
                   trigger={reach.get(n.id)?.[0] ?? { type: 'sceneStart' }}
+                  bound={[...(binds.get(n.id) ?? [])]}
                   selected={selected.includes(n.id)}
                   wiring={wiring}
                   onDown={(e) => startMove(e, n.id)}
@@ -596,7 +617,7 @@ function PaletteMenu<T>({ tone, label, sub, templates, title, onPick }: { tone: 
 }
 
 /** One wire box: input dots on the left, its sentence in the middle, output dots on the right. */
-function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, selected, wiring, onDown, onPort }: {
+function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, bound, selected, wiring, onDown, onPort }: {
   node: WireNode;
   pos: Pt;
   graph: WireGraph;
@@ -606,6 +627,8 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
   readOnly: boolean;
   st: NodeState | undefined;
   trigger: Trigger;
+  /** Kinds "for each" / "pick" boxes before this one bind. */
+  bound: string[];
   selected: boolean;
   wiring: { node: string; port: string; side: 'out' | 'in' } | null;
   onDown: (e: RPointerEvent) => void;
@@ -613,7 +636,7 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
 }) {
   const { edit } = editorStore.getState();
   const { rule, toBox } = asRule(n, trigger);
-  const segs = n.type === 'note' || n.type === 'random' || n.type === 'cycle' || n.type === 'once' || n.type === 'gate' || n.type === 'both' ? [] : ruleSegments(rule, project, { asset: lib.name });
+  const segs = rule.trigger === trigger && !rule.conditions.items.length && !rule.actions.length ? [] : ruleSegments(rule, project, { asset: lib.name }, bound);
   const set = (label: string, path: (string | number)[], v: unknown) => edit(label, (d) => W.setNodeAt(d, graph.id, n.id, path, v));
   const chip = (s: Segment, i: number): ReactNode => {
     if (!('blank' in s)) return <span key={i} className={/^[,.%)]|^'s/.test(s.text) ? 'w punct' : 'w'}>{s.text}</span>;
@@ -627,6 +650,7 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
         path={s.path}
         kind={s.blank}
         disabled={readOnly}
+        bound={bound}
         className={`blank ${s.status !== 'ok' ? s.status : ''}`}
         onPick={(v, at) => set('Fill in box', toBox(at ?? s.path), v)}
       >
@@ -636,7 +660,8 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
   };
   const partSegs = (kind: 'trigger' | 'condition' | 'action', index = 0) =>
     segs.filter((s) => s.part?.kind === kind && (kind === 'trigger' || ('index' in s.part! && s.part.index === index)));
-  const blanksOf = (index: number) => partSegs('action', index).filter((s) => 'blank' in s);
+  /** Blank chips of synthetic action `index`; `kind` keeps only blanks of that sort (the Kind of a "for each", not its dummy place). */
+  const blanksOf = (index: number, kind?: string) => partSegs('action', index).filter((s) => 'blank' in s && (!kind || s.blank === kind));
   const ways = (delta: number) => (n.type === 'random' || n.type === 'cycle') && set('Change ways', ['ways'], Math.max(2, Math.min(8, n.ways + delta)));
 
   const tag =
@@ -648,6 +673,60 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
       <span className="wbox-tag">{TAG[n.type]}</span>
     );
 
+  /** The checks of a Check or Repeat-while box, joined by and/or, each with flip and remove. */
+  const condList = (c: { join: 'all' | 'any'; conds: Rule['conditions']['items'] }) => (
+    <>
+      {c.conds.map((cond, i) => (
+        <div key={i} className="wbox-cond">
+          {i > 0 && (
+            <button className="wbox-join" disabled={readOnly} onClick={() => set('Change and/or', ['join'], c.join === 'all' ? 'any' : 'all')} title="Switch between needing all checks or just one">
+              {c.join === 'all' ? 'and' : 'or'}
+            </button>
+          )}
+          {partSegs('condition', i).map(chip)}
+          {!readOnly && (
+            <>
+              <button className="wbox-mini" style={{ color: cond.not ? 'var(--rose)' : undefined }} onClick={() => set('Flip check', ['conds', i, 'not'], cond.not ? undefined : true)} title="Flip: true when this is NOT true" aria-label="Flip this check (NOT)">
+                ¬
+              </button>
+              {c.conds.length > 1 && (
+                <button className="wbox-mini" onClick={() => set('Remove check', ['conds'], c.conds.filter((_, j) => j !== i))} aria-label="Remove this check">
+                  ✕
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+      {!readOnly && c.conds.length < 8 && (
+        <TemplateMenu title="Also check…" templates={CONDITIONS} onPick={(k) => set('Add check', ['conds'], [...c.conds, CONDITIONS[k as keyof typeof CONDITIONS].make()])} trigger={<button className="wbox-addcond">＋ check</button>} />
+      )}
+    </>
+  );
+  const funcNames = [...new Set(graph.nodes.flatMap((x) => (x.type === 'func' ? [x.name] : [])))];
+  const nameField = (label: string) =>
+    (n.type === 'func' || n.type === 'call') && (
+      <>
+        <span className="w">{label}</span>
+        <input
+          key={n.name}
+          className="field wbox-name"
+          defaultValue={n.name}
+          readOnly={readOnly}
+          maxLength={40}
+          list={`wb-funcs-${graph.id}`}
+          aria-label="Function name"
+          onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== n.name && set('Rename function', ['name'], e.target.value.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+        <datalist id={`wb-funcs-${graph.id}`}>
+          {funcNames.map((f) => (
+            <option key={f} value={f} />
+          ))}
+        </datalist>
+      </>
+    );
+
   let body: ReactNode;
   switch (n.type) {
     case 'when':
@@ -657,35 +736,7 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
       body = partSegs('action').map(chip);
       break;
     case 'check':
-      body = (
-        <>
-          {n.conds.map((c, i) => (
-            <div key={i} className="wbox-cond">
-              {i > 0 && (
-                <button className="wbox-join" disabled={readOnly} onClick={() => set('Change and/or', ['join'], n.join === 'all' ? 'any' : 'all')} title="Switch between needing all checks or just one">
-                  {n.join === 'all' ? 'and' : 'or'}
-                </button>
-              )}
-              {partSegs('condition', i).map(chip)}
-              {!readOnly && (
-                <>
-                  <button className="wbox-mini" style={{ color: c.not ? 'var(--rose)' : undefined }} onClick={() => set('Flip check', ['conds', i, 'not'], c.not ? undefined : true)} title="Flip: yes when this is NOT true" aria-label="Flip this check (NOT)">
-                    ¬
-                  </button>
-                  {n.conds.length > 1 && (
-                    <button className="wbox-mini" onClick={() => edit('Remove check', (d) => W.setNodeAt(d, graph.id, n.id, ['conds'], n.conds.filter((_, j) => j !== i)))} aria-label="Remove this check">
-                      ✕
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
-          {!readOnly && n.conds.length < 8 && (
-            <TemplateMenu title="Also check…" templates={CONDITIONS} onPick={(k) => set('Add check', ['conds'], [...n.conds, CONDITIONS[k as keyof typeof CONDITIONS].make()])} trigger={<button className="wbox-addcond">＋ check</button>} />
-          )}
-        </>
-      );
+      body = condList(n);
       break;
     case 'repeat':
       body = (
@@ -738,6 +789,126 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
         </>
       );
       break;
+    case 'while':
+      body = (
+        <>
+          {condList(n)}
+          <div>
+            <span className="w dim">check every</span> {blanksOf(0).map(chip)} <span className="w dim">seconds (0 = every frame)</span>
+          </div>
+        </>
+      );
+      break;
+    case 'switch':
+      body = (
+        <>
+          <div>
+            <span className="w">compare</span> {blanksOf(0).map(chip)}
+            <select className="field wbox-sel" value={n.mode} disabled={readOnly} onChange={(e) => set('Change switch', ['mode'], e.target.value)} aria-label="How to compare">
+              <option value="eq">is exactly…</option>
+              <option value="atLeast">is at least… (first match)</option>
+            </select>
+          </div>
+          <div className="wbox-cases">
+            {n.cases.map((c, i) => (
+              <input
+                key={`${i}:${c}`}
+                type="number"
+                className="field wbox-case"
+                defaultValue={c}
+                readOnly={readOnly}
+                aria-label={`Case ${i + 1}`}
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (e.target.value !== '' && Number.isFinite(v) && v !== c) set('Change case', ['cases', i], v);
+                }}
+              />
+            ))}
+            {!readOnly && n.cases.length > 1 && (
+              <button className="wbox-mini" onClick={() => set('Remove case', ['cases'], n.cases.slice(0, -1))} aria-label="Remove last case">
+                −
+              </button>
+            )}
+            {!readOnly && n.cases.length < 8 && (
+              <button className="wbox-mini" onClick={() => set('Add case', ['cases'], [...n.cases, (n.cases[n.cases.length - 1] ?? 0) + 1])} aria-label="Add a case">
+                ＋
+              </button>
+            )}
+          </div>
+        </>
+      );
+      break;
+    case 'forEach':
+      body = (
+        <>
+          <span className="w">for each</span> {blanksOf(0, 'kind').map(chip)}
+          <div className="w dim">after it, “that …” means the current one</div>
+        </>
+      );
+      break;
+    case 'pick': {
+      const near = n.mode === 'nearest' || n.mode === 'farthest';
+      body = (
+        <>
+          <span className="w">pick the</span>
+          <select
+            className="field wbox-sel"
+            value={n.mode}
+            disabled={readOnly}
+            aria-label="Which one"
+            onChange={(e) => {
+              const mode = e.target.value;
+              const wantsFrom = mode === 'nearest' || mode === 'farthest';
+              edit('Change pick', (d) => {
+                W.setNodeAt(d, graph.id, n.id, ['mode'], mode);
+                if (wantsFrom !== near) W.setNodeAt(d, graph.id, n.id, ['from'], wantsFrom ? (owner.type === 'kind' ? { t: 'self' } : { t: 'unset' }) : undefined);
+              });
+            }}
+          >
+            <option value="nearest">nearest</option>
+            <option value="farthest">farthest</option>
+            <option value="random">random</option>
+            <option value="oldest">oldest</option>
+            <option value="newest">newest</option>
+          </select>
+          {blanksOf(0, 'kind').map(chip)}
+          {near && (
+            <>
+              <span className="w">to</span> {blanksOf(1).map((x, i) => chip(x, 100 + i))}
+            </>
+          )}
+        </>
+      );
+      break;
+    }
+    case 'frame':
+      body = <span className="w dim">goes on at the next frame</span>;
+      break;
+    case 'relay':
+      body = null;
+      break;
+    case 'stop':
+      body = (
+        <>
+          <span className="w dim">cancels this program's waits and loops{owner.type === 'kind' ? ' for this object' : ''}</span>
+          <label className="row" style={{ gap: 4, fontSize: 12 }}>
+            <input type="checkbox" checked={n.forget} disabled={readOnly} onChange={() => set('Change stop', ['forget'], !n.forget)} />
+            also forget what memory boxes remember
+          </label>
+        </>
+      );
+      break;
+    case 'func':
+      body = nameField('');
+      break;
+    case 'call':
+      body = (
+        <>
+          {nameField('run')}
+          {!funcNames.includes(n.name) && <div className="w" style={{ color: 'var(--sun)' }}>no function with this name yet</div>}
+        </>
+      );
+      break;
     case 'both':
       body = <span className="w dim">goes on once A and B have both arrived</span>;
       break;
@@ -773,7 +944,14 @@ function Box({ node: n, pos, graph, owner, project, lib, readOnly, st, trigger, 
     );
   };
 
-  const cls = n.type === 'when' || n.type === 'check' || n.type === 'do' || n.type === 'note' ? n.type : 'flow';
+  const cls =
+    n.type === 'when' || n.type === 'check' || n.type === 'do' || n.type === 'note' || n.type === 'relay'
+      ? n.type
+      : n.type === 'forEach' || n.type === 'pick'
+        ? 'obj'
+        : n.type === 'func' || n.type === 'call'
+          ? 'func'
+          : 'flow';
   return (
     <div
       className={`wbox ${cls} ${selected ? 'sel' : ''} ${st && st.state !== 'ok' ? st.state : ''} ${st && !st.reached && n.type !== 'when' && n.type !== 'note' ? 'unreached' : ''}`}

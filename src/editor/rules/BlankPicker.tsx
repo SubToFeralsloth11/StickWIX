@@ -23,6 +23,8 @@ export interface BlankPickerProps {
   disabled?: boolean;
   /** Sets the blank at `at` (defaults to `path`). */
   onPick: (value: unknown, at?: (string | number)[]) => void;
+  /** Kinds "that [Kind]" may name besides the ones the trigger binds (wire boxes after "for each" / "pick"). */
+  bound?: readonly string[];
   children: ReactNode;
   className: string;
 }
@@ -61,7 +63,7 @@ export function BlankPicker(props: BlankPickerProps) {
   );
 }
 
-function PickerBody({ project, lib, rule, owner, path, kind, pick, onPick }: BlankPickerProps & { pick: (v: unknown, at?: (string | number)[]) => void }) {
+function PickerBody({ project, lib, rule, owner, path, kind, pick, onPick, bound: extra = [] }: BlankPickerProps & { pick: (v: unknown, at?: (string | number)[]) => void }) {
   const inTrigger = path[0] === 'trigger';
   const quant = path[0] === 'actions' && !path.some((k) => k === 'atTarget' || k === 'prop' || k === 'between' || k === 'near' || k === 'to') ? 'every' : 'any';
   const last = path[path.length - 1];
@@ -72,7 +74,7 @@ function PickerBody({ project, lib, rule, owner, path, kind, pick, onPick }: Bla
 
   switch (kind) {
     case 'target': {
-      const bound = boundKinds(rule.trigger);
+      const bound = new Set([...boundKinds(rule.trigger), ...extra]);
       if (rule.trigger.type === 'touches')
         for (const t of [rule.trigger.a, rule.trigger.b]) if (t.t === 'object' && objectKinds.has(t.id)) bound.add(objectKinds.get(t.id)!);
       const set = (t: Target) => pick(t);
@@ -174,7 +176,7 @@ function PickerBody({ project, lib, rule, owner, path, kind, pick, onPick }: Bla
       );
     }
     case 'value':
-      return <ValueList project={project} rule={rule} owner={owner} onPick={(v) => pick(v)} withNew />;
+      return <ValueList project={project} rule={rule} owner={owner} extra={extra} onPick={(v) => pick(v)} withNew />;
     case 'number':
     case 'operand': {
       const isLit = current && typeof current === 'object' && 'lit' in current;
@@ -212,8 +214,8 @@ function PickerBody({ project, lib, rule, owner, path, kind, pick, onPick }: Bla
               <button className="btn small primary">OK</button>
             </form>
           )}
-          <ValueList project={project} rule={rule} owner={owner} onPick={(v) => pick({ ref: v })} filter={(v) => kind === 'operand' || v.type === 'number'} title="Or the amount in a value" />
-          {type === 'number' && <Readings current={current as Num | undefined} defaultTarget={defaultTarget(rule, owner)} pick={pick} />}
+          <ValueList project={project} rule={rule} owner={owner} extra={extra} onPick={(v) => pick({ ref: v })} filter={(v) => kind === 'operand' || v.type === 'number'} title="Or the amount in a value" />
+          {type === 'number' && <Readings current={current as Num | undefined} defaultTarget={defaultTarget(rule, owner, extra)} pick={pick} />}
           {atIdx >= 0 && (
             <>
               <h6>Or a different place</h6>
@@ -410,8 +412,8 @@ function allValues(p: Project): Value[] {
 }
 
 /** Game values plus per-object values reachable from this rule ("that Enemy's Health", "this object's Health"). */
-function ValueList({ project, rule, owner, onPick, filter = () => true, title = 'Values', withNew }: { project: Project; rule: Rule; owner: RuleOwner; onPick: (v: unknown) => void; filter?: (v: Value) => boolean; title?: string; withNew?: boolean }) {
-  const bound = boundKinds(rule.trigger);
+function ValueList({ project, rule, owner, extra, onPick, filter = () => true, title = 'Values', withNew }: { project: Project; rule: Rule; owner: RuleOwner; extra: readonly string[]; onPick: (v: unknown) => void; filter?: (v: Value) => boolean; title?: string; withNew?: boolean }) {
+  const bound = new Set([...boundKinds(rule.trigger), ...extra]);
   const [naming, setNaming] = useState(false);
   const ownerKind = owner.type === 'kind' ? project.kinds.find((k) => k.id === owner.id) : undefined;
   return (
@@ -544,9 +546,9 @@ function PlaceOptions({ pick, at }: { pick: (v: unknown, at?: (string | number)[
 }
 
 /** "this object" in Kind rules, else the Kind the trigger is about, else a blank to fill in. */
-function defaultTarget(rule: Rule, owner: RuleOwner): Target {
+function defaultTarget(rule: Rule, owner: RuleOwner, extra: readonly string[]): Target {
   if (owner.type === 'kind') return { t: 'self' };
-  const bound = [...boundKinds(rule.trigger)];
+  const bound = [...boundKinds(rule.trigger), ...extra];
   return bound[0] ? { t: 'that', kindId: bound[0] } : { t: 'unset' };
 }
 
