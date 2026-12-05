@@ -1,5 +1,6 @@
-import type { Project, Rule, TriggerType } from '../../model/schema';
+import type { Project, Rule, Trigger, TriggerType, WireLink, WireNode } from '../../model/schema';
 import { allRules, ruleStates, type RuleOwner } from '../../model/references';
+import { allGraphs, graphStates, wiresOut } from '../../model/wires';
 import type { RuntimeEvent } from '../types';
 import { runAction, type Busy } from './actions';
 import { checkCondition, checkConditions } from './conditions';
@@ -9,16 +10,34 @@ import { matchTrigger, triggerTypesFor } from './triggers';
 
 /** Nested trigger dispatches allowed within one moment before a chain is cut (FR-022). */
 export const MAX_DEPTH = 64;
+/** Boxes one wire program may pass through in one moment before it is cut as runaway. */
+export const MAX_WIRE_STEPS = 10_000;
+/** Boxes nested inside each other (a wire loop with no wait) before the flow is cut. */
+const MAX_WIRE_NESTING = 400;
+
+/** A wire program ready to run: its boxes, wires by `box:port`, and which boxes are filled in. */
+interface WireProg {
+  id: string;
+  nodes: Map<string, WireNode>;
+  out: Map<string, WireLink[]>;
+  ok: Set<string>;
+  steps: number;
+}
 
 interface Live {
-  rule: Rule;
+  /** Rule id, or wire program id. */
+  id: string;
+  trigger: Trigger;
   owner: RuleOwner;
-  /** Position in dispatch order (game → scene → Kind, each in list order). */
+  /** Position in dispatch order (game → scene → Kind rules, then wire programs in the same owner order). */
   order: number;
+  rule?: Rule;
+  /** A wire program's "When" box. */
+  wire?: { prog: WireProg; node: string };
 }
 
 /**
- * Runs sentence rules straight from the document. Dispatch order is game →
+ * Runs sentence rules and wire programs straight from the document. Dispatch order is game →
  * scene → Kind rules, each in list order (FR-021). Only enabled rules whose
  * state is `ok` run; incomplete and broken ones are skipped (FR-023).
  */
@@ -33,21 +52,46 @@ export class Interpreter {
   readonly scheduler = new Scheduler();
   /** Rule runs paused on "wait until …" or "wait for the steps above to finish", checked every step. */
   private waiters: { ready: () => boolean; resume: () => void }[] = [];
+  private progs: WireProg[] = [];
+  /** What memory boxes (once, take turns, cooldown, gate, both, counter) remember, per program, box and object. */
+  private memory = new Map<string, unknown>();
+  private nesting = 0;
 
   constructor(project: Project, sceneId: string, private readonly host: RuleHost) {
     const states = ruleStates(project);
-    for (const [order, { rule, owner }] of allRules(project).entries()) {
+    let order = 0;
+    for (const { rule, owner } of allRules(project)) {
+      order++;
       if (!rule.enabled || states.get(rule.id)?.state !== 'ok') continue;
       if (owner.type === 'scene' && owner.id !== sceneId) continue;
-      const live = { rule, owner, order };
-      const t = rule.trigger.type;
-      if (t === 'every' || t === 'after') this.timers.push(live);
-      else if (t === 'becomes' || t === 'whileTrue') this.pollers.push({ live, last: new Map() });
-      else {
-        const list = this.byType.get(t) ?? [];
-        list.push(live);
-        this.byType.set(t, list);
-      }
+      this.listen({ id: rule.id, trigger: rule.trigger, rule, owner, order });
+    }
+    const wireStates = graphStates(project);
+    for (const { graph, owner } of allGraphs(project)) {
+      if (!graph.enabled || (owner.type === 'scene' && owner.id !== sceneId)) continue;
+      const st = wireStates.get(graph.id)!;
+      const prog: WireProg = {
+        id: graph.id,
+        nodes: new Map(graph.nodes.map((n) => [n.id, n])),
+        out: wiresOut(graph),
+        ok: new Set(graph.nodes.filter((n) => st.get(n.id)?.state === 'ok').map((n) => n.id)),
+        steps: 0,
+      };
+      this.progs.push(prog);
+      // "When" boxes start flows in top-to-bottom order.
+      const starts = graph.nodes.filter((n) => n.type === 'when' && prog.ok.has(n.id)).sort((a, b) => a.y - b.y || a.x - b.x);
+      for (const n of starts) if (n.type === 'when') this.listen({ id: graph.id, trigger: n.trigger, owner, order: ++order, wire: { prog, node: n.id } });
+    }
+  }
+
+  private listen(live: Live) {
+    const t = live.trigger.type;
+    if (t === 'every' || t === 'after') this.timers.push(live);
+    else if (t === 'becomes' || t === 'whileTrue') this.pollers.push({ live, last: new Map() });
+    else {
+      const list = this.byType.get(t) ?? [];
+      list.push(live);
+      this.byType.set(t, list);
     }
   }
 
@@ -57,14 +101,14 @@ export class Interpreter {
   }
 
   private armTimer(live: Live, from: number) {
-    const tr = live.rule.trigger;
+    const tr = live.trigger;
     if (tr.type !== 'every' && tr.type !== 'after') return;
     const secs = evalNum(tr.seconds, { that: new Map() }, this.host);
     // Zero/negative "every" would fire forever in one moment; treat as not set.
     if (secs === null || secs <= 0) return;
     this.scheduler.at(from + secs, () => {
-      this.host.recordTimer(live.rule.id, from + secs);
-      for (const b of this.bindingsFor(live, null)) this.runRule(live, b);
+      this.host.recordTimer(live.id, from + secs);
+      for (const b of this.bindingsFor(live, null)) this.run(live, b);
       if (tr.type === 'every') this.armTimer(live, from + secs);
     }, live.order);
   }
@@ -105,20 +149,26 @@ export class Interpreter {
       for (const live of candidates) {
         if (this.host.sceneChanging) return;
         const ownerKind = live.owner.type === 'kind' ? live.owner.id : undefined;
-        const b = matchTrigger(live.rule.trigger, e, ownerKind, this.host, lookup);
+        const b = matchTrigger(live.trigger, e, ownerKind, this.host, lookup);
         if (!b) continue;
-        for (const bb of this.bindingsFor(live, b)) this.runRule(live, bb);
+        for (const bb of this.bindingsFor(live, b)) this.run(live, bb);
       }
     } finally {
       this.depth--;
     }
   }
 
+  private run(live: Live, b: Binding) {
+    if (live.wire) this.fire(live.wire.prog, live.wire.node, 'next', b, { until: this.host.time, anims: [] });
+    else this.runRule(live, b);
+  }
+
   private runRule(live: Live, b: Binding) {
     if (this.host.sceneChanging) return;
-    if (!checkConditions(live.rule.conditions, b, this.host)) return;
+    const rule = live.rule!;
+    if (!checkConditions(rule.conditions, b, this.host)) return;
     // "at the same time" splits the actions into lanes that all start now and wait independently.
-    const actions = live.rule.actions;
+    const actions = rule.actions;
     let start = 0;
     for (let i = 0; i <= actions.length; i++) {
       if (i < actions.length && actions[i]!.type !== 'together') continue;
@@ -129,16 +179,15 @@ export class Interpreter {
 
   /** Runs actions [start, end) of one lane; `busy` tracks what the lane's earlier steps are still doing. */
   private runFrom(live: Live, b: Binding, start: number, end: number, busy: Busy) {
-    this.stack.push(live.rule.id);
+    this.stack.push(live.id);
     try {
-      const actions = live.rule.actions;
+      const actions = live.rule!.actions;
       for (let i = start; i < end; i++) {
         if (this.host.sceneChanging) return;
         const a = actions[i]!;
         const resume = () => {
           // Skipped if an object the rule was about is gone.
-          const gone = [b.self, ...b.that.values()].some((id) => id !== undefined && !this.host.world.get(id));
-          if (!gone) this.runFrom(live, b, i + 1, end, busy);
+          if (!this.gone(b)) this.runFrom(live, b, i + 1, end, busy);
         };
         if (a.type === 'waitUntil' || a.type === 'waitDone') {
           const ready = a.type === 'waitUntil' ? () => checkCondition(a.cond, b, this.host) : () => this.idle(busy);
@@ -157,6 +206,124 @@ export class Interpreter {
     }
   }
 
+  /** True when an object a run is about (this object, that [Kind]) no longer exists. */
+  private gone(b: Binding) {
+    return [b.self, ...b.that.values()].some((id) => id !== undefined && !this.host.world.get(id));
+  }
+
+  /** Sends the flow out of a box's output port along every wire, top-to-bottom; each extra wire gets its own copy of `busy`. */
+  private fire(prog: WireProg, from: string, port: string, b: Binding, busy: Busy) {
+    const links = prog.out.get(`${from}:${port}`);
+    if (!links) return;
+    for (let i = 0; i < links.length; i++) {
+      if (this.host.sceneChanging) return;
+      const l = links[i]!;
+      this.enter(prog, l.to, l.in, b, i === links.length - 1 ? busy : { until: busy.until, anims: [...busy.anims] });
+    }
+  }
+
+  private cut(prog: WireProg) {
+    if (!this.reported.has(prog.id)) {
+      this.reported.add(prog.id);
+      this.host.diagnostic({ type: 'runaway', ruleId: prog.id });
+    }
+  }
+
+  /** Runs one box reached through input `port`, then passes the flow on. */
+  private enter(prog: WireProg, id: string, port: string, b: Binding, busy: Busy) {
+    if (this.host.sceneChanging || !prog.ok.has(id)) return;
+    if (++prog.steps > MAX_WIRE_STEPS || this.nesting >= MAX_WIRE_NESTING) return this.cut(prog);
+    const n = prog.nodes.get(id)!;
+    const host = this.host;
+    const key = `${prog.id}:${id}:${b.self ?? ''}`;
+    const later = (secs: number, then: () => void) =>
+      this.scheduler.at(host.time + secs, () => {
+        if (!this.gone(b)) then();
+      });
+    const out = (p: string, bz = busy) => this.fire(prog, id, p, b, bz);
+    this.nesting++;
+    this.stack.push(prog.id);
+    try {
+      switch (n.type) {
+        case 'when':
+          return out('next');
+        case 'check':
+          return out(checkConditions({ join: n.join, items: n.conds }, b, host) ? 'yes' : 'no');
+        case 'do': {
+          const a = n.action;
+          if (a.type === 'waitUntil' || a.type === 'waitDone') {
+            const ready = a.type === 'waitUntil' ? () => checkCondition(a.cond, b, host) : () => this.idle(busy);
+            if (ready()) return out('next');
+            this.waiters.push({ ready, resume: () => !this.gone(b) && out('next') });
+            return;
+          }
+          if (a.type === 'together') return out('next');
+          const wait = runAction(a, b, host, busy);
+          if (wait === null) return out('next');
+          return void later(wait, () => out('next'));
+        }
+        case 'repeat': {
+          const times = Math.max(0, Math.min(MAX_WIRE_STEPS, Math.floor(evalNum(n.times, b, host) ?? 0)));
+          const gap = evalNum(n.gap, b, host) ?? 0;
+          const copy = () => ({ until: busy.until, anims: [...busy.anims] });
+          if (gap <= 0) {
+            for (let i = 0; i < times && !host.sceneChanging; i++) out('each', copy());
+            return out('done');
+          }
+          const step = (i: number) => {
+            if (i >= times) return out('done');
+            out('each', copy());
+            later(gap, () => step(i + 1));
+          };
+          return step(0);
+        }
+        case 'random':
+          return out(String(Math.min(n.ways, Math.floor(host.rng() * n.ways) + 1)));
+        case 'cycle': {
+          const c = (this.memory.get(key) as number | undefined) ?? 0;
+          this.memory.set(key, c + 1);
+          return out(String((c % n.ways) + 1));
+        }
+        case 'once': {
+          const seen = this.memory.has(key);
+          this.memory.set(key, true);
+          return out(seen ? 'again' : 'first');
+        }
+        case 'cooldown': {
+          const last = this.memory.get(key) as number | undefined;
+          const secs = evalNum(n.seconds, b, host) ?? 0;
+          if (last !== undefined && host.time + 1e-9 < last + secs) return out('early');
+          this.memory.set(key, host.time);
+          return out('go');
+        }
+        case 'gate': {
+          const open = (this.memory.get(key) as boolean | undefined) ?? n.open;
+          if (port === 'open' || port === 'close' || port === 'toggle') return void this.memory.set(key, port === 'toggle' ? !open : port === 'open');
+          return out(open ? 'out' : 'shut');
+        }
+        case 'both': {
+          const got = (this.memory.get(key) as Set<string> | undefined) ?? new Set<string>();
+          got.add(port);
+          if (got.size < 2) return void this.memory.set(key, got);
+          this.memory.delete(key);
+          return out('out');
+        }
+        case 'counter': {
+          if (port === 'reset') return void this.memory.set(key, 0);
+          const c = ((this.memory.get(key) as number | undefined) ?? 0) + 1;
+          this.memory.set(key, c);
+          const every = Math.floor(evalNum(n.every, b, host) ?? 0);
+          return out(every > 0 && c % every === 0 ? 'hit' : 'miss');
+        }
+        case 'note':
+          return;
+      }
+    } finally {
+      this.stack.pop();
+      this.nesting--;
+    }
+  }
+
   /** True once a lane's glides, bubbles, screen effects and once-only animations have all ended. */
   private idle(busy: Busy) {
     if (this.host.time + 1e-9 < busy.until) return false;
@@ -172,6 +339,7 @@ export class Interpreter {
   /** Runs timers and resumed waits due at the host's current time, then the "becomes / while true" checks. */
   tick() {
     this.depth = 0;
+    for (const p of this.progs) p.steps = 0;
     this.scheduler.runDue(this.host.time);
     if (this.waiters.length) {
       const due = this.waiters;
@@ -183,7 +351,7 @@ export class Interpreter {
       }
     }
     for (const p of this.pollers) {
-      const tr = p.live.rule.trigger;
+      const tr = p.live.trigger;
       if (tr.type !== 'becomes' && tr.type !== 'whileTrue') continue;
       for (const b of this.bindingsFor(p.live, null)) {
         if (this.host.sceneChanging) return;
@@ -191,7 +359,7 @@ export class Interpreter {
         const now = checkCondition(tr.cond, b, this.host);
         const before = p.last.get(key) ?? false;
         p.last.set(key, now);
-        if (now && (tr.type === 'whileTrue' || !before)) this.runRule(p.live, b);
+        if (now && (tr.type === 'whileTrue' || !before)) this.run(p.live, b);
       }
     }
   }

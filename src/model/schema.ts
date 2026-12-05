@@ -254,6 +254,57 @@ export const Rule = z.object({
 });
 export type Rule = z.infer<typeof Rule>;
 
+// ---------- Wire code ----------
+
+const at = { id: Id, x: z.number(), y: z.number() };
+/** How many ways a "pick one at random" / "take turns" box splits. */
+export const WireWays = z.number().int().min(2).max(8);
+
+/**
+ * One box in a wire program. Boxes pass the flow along wires from an output
+ * port to an input port; one output can feed many boxes and one input can be
+ * fed by many. Ports per type live in `model/wires.ts`.
+ */
+export const WireNode = z.discriminatedUnion('type', [
+  z.object({ ...at, type: z.literal('when'), trigger: Trigger }),
+  z.object({ ...at, type: z.literal('check'), join: z.enum(['all', 'any']).default('all'), conds: z.array(Condition).min(1).max(8) }),
+  z.object({ ...at, type: z.literal('do'), action: Action }),
+  z.object({ ...at, type: z.literal('repeat'), times: Num, gap: Num }),
+  z.object({ ...at, type: z.literal('random'), ways: WireWays }),
+  z.object({ ...at, type: z.literal('cycle'), ways: WireWays }),
+  z.object({ ...at, type: z.literal('once') }),
+  z.object({ ...at, type: z.literal('cooldown'), seconds: Num }),
+  z.object({ ...at, type: z.literal('gate'), open: z.boolean().default(true) }),
+  z.object({ ...at, type: z.literal('both') }),
+  z.object({ ...at, type: z.literal('counter'), every: Num }),
+  z.object({ ...at, type: z.literal('note'), text: z.string().max(300) }),
+]);
+export type WireNode = z.infer<typeof WireNode>;
+export type WireNodeType = WireNode['type'];
+
+export const WireLink = z.object({ from: Id, out: z.string().min(1).max(16), to: Id, in: z.string().min(1).max(16).default('in') });
+export type WireLink = z.infer<typeof WireLink>;
+
+/** A wire program: boxes joined by wires. Every "When" box starts its own flow. */
+export const WireGraph = z
+  .object({
+    id: Id,
+    name: Name(40),
+    enabled: z.boolean().default(true),
+    nodes: z.array(WireNode).max(400).default([]),
+    links: z.array(WireLink).max(1000).default([]),
+  })
+  .superRefine((g, ctx) => {
+    const ids = new Set<string>();
+    for (const [i, n] of g.nodes.entries()) {
+      if (ids.has(n.id)) ctx.addIssue({ code: 'custom', path: ['nodes', i, 'id'], message: 'duplicate box id' });
+      ids.add(n.id);
+    }
+    for (const [i, l] of g.links.entries())
+      if (!ids.has(l.from) || !ids.has(l.to)) ctx.addIssue({ code: 'custom', path: ['links', i], message: 'wire to a missing box' });
+  });
+export type WireGraph = z.infer<typeof WireGraph>;
+
 // ---------- World ----------
 
 export const Value = z
@@ -318,6 +369,7 @@ export const Kind = z
     stickers: z.array(Sticker).default([]),
     values: z.array(Value).default([]),
     rules: z.array(Rule).default([]),
+    graphs: z.array(WireGraph).default([]),
     layer: z.number().int().default(0),
     /** Named animations ("walk", "mine"...) rules and stickers can play. */
     animations: z.array(Animation).max(40).default([]),
@@ -413,6 +465,7 @@ export const Scene = z
     objects: z.array(ObjectInstance).default([]),
     ui: z.array(UIElement).default([]),
     rules: z.array(Rule).default([]),
+    graphs: z.array(WireGraph).default([]),
   })
   .superRefine((s, ctx) => uniqueNames(s.ui, ctx, 'ui'));
 export type Scene = z.infer<typeof Scene>;
@@ -494,6 +547,7 @@ export const Project = z
     kinds: z.array(Kind).default([]),
     values: z.array(Value).default([]),
     rules: z.array(Rule).default([]),
+    graphs: z.array(WireGraph).default([]),
     assets: z.array(Asset).default([]),
     tileSets: z.array(TileSet).default([]),
     tourCompleted: z.boolean().default(false),

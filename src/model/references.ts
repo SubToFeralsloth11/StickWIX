@@ -86,10 +86,25 @@ export function boundKinds(trigger: Trigger): Set<string> {
   return out;
 }
 
-/** Finds unset blanks and references to deleted things in a rule (FR-023). */
-export function ruleBlanks(rule: Rule, ids: Record<RefKind, Set<string>>, objectKinds?: Map<string, string>): Blank[] {
+/** Kinds the trigger binds, plus the Kinds of placed objects it names as touch partners. */
+export function triggerBinds(trigger: Trigger, objectKinds?: Map<string, string>): Set<string> {
+  const bound = boundKinds(trigger);
+  if ((trigger.type === 'touches' || trigger.type === 'stopsTouching') && objectKinds) {
+    for (const t of [trigger.a, trigger.b]) if (t.t === 'object') {
+      const k = objectKinds.get(t.id);
+      if (k) bound.add(k);
+    }
+  }
+  return bound;
+}
+
+/**
+ * Unset blanks and references to deleted things in `parts` (paths start at a
+ * key of `parts`). "that [Kind]" under one of `thatKeys` needs `bound` to hold the Kind.
+ */
+export function partBlanks(parts: Record<string, unknown>, ids: Record<RefKind, Set<string>>, bound: Set<string>, thatKeys: readonly string[]): Blank[] {
   const out: Blank[] = [];
-  for (const item of walk({ trigger: rule.trigger, conditions: rule.conditions, actions: rule.actions }, [])) {
+  for (const item of walk(parts, [])) {
     if (item.unset) out.push({ path: item.path, problem: 'unset' });
     else if (item.ref) {
       const { kind, id } = item.ref;
@@ -97,21 +112,16 @@ export function ruleBlanks(rule: Rule, ids: Record<RefKind, Set<string>>, object
       if (!builtin && !ids[kind].has(id)) out.push({ path: item.path, problem: 'missing', ref: item.ref });
     }
   }
-  // "that [Kind]" outside the trigger needs the trigger to bind that Kind.
-  const bound = boundKinds(rule.trigger);
-  if ((rule.trigger.type === 'touches' || rule.trigger.type === 'stopsTouching') && objectKinds) {
-    for (const t of [rule.trigger.a, rule.trigger.b]) if (t.t === 'object') {
-      const k = objectKinds.get(t.id);
-      if (k) bound.add(k);
-    }
-  }
-  const check = (node: unknown, path: (string | number)[]) => {
-    for (const item of walkThat(node, path))
+  for (const key of thatKeys)
+    for (const item of walkThat(parts[key], [key]))
       if (!bound.has(item.kindId)) out.push({ path: item.path, problem: 'missing', ref: { kind: 'kind', id: item.kindId } });
-  };
-  check(rule.conditions, ['conditions']);
-  check(rule.actions, ['actions']);
   return out;
+}
+
+/** Finds unset blanks and references to deleted things in a rule (FR-023). */
+export function ruleBlanks(rule: Rule, ids: Record<RefKind, Set<string>>, objectKinds?: Map<string, string>): Blank[] {
+  // "that [Kind]" outside the trigger needs the trigger to bind that Kind.
+  return partBlanks({ trigger: rule.trigger, conditions: rule.conditions, actions: rule.actions }, ids, triggerBinds(rule.trigger, objectKinds), ['conditions', 'actions']);
 }
 
 function* walkThat(node: unknown, path: (string | number)[]): Generator<{ path: (string | number)[]; kindId: string }> {

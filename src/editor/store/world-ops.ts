@@ -51,7 +51,11 @@ export function duplicateScene(p: P, sceneId: string): string {
   for (const o of copy.objects) remap.set(o.id, (o.id = newId('o')));
   for (const u of copy.ui) remap.set(u.id, (u.id = newId('u')));
   for (const r of copy.rules) r.id = newId('r');
-  copy.rules = JSON.parse(JSON.stringify(copy.rules), (k, v) => ((k === 'id' && remap.has(v)) ? remap.get(v) : v));
+  for (const g of copy.graphs) g.id = newId('w');
+  // Rules and wire programs pointing at copied objects and screen items point at the copies.
+  const relink = <T>(x: T): T => JSON.parse(JSON.stringify(x), (k, v) => ((k === 'id' && remap.has(v)) ? remap.get(v) : v));
+  copy.rules = relink(copy.rules);
+  copy.graphs = relink(copy.graphs);
   const at = p.scenes.findIndex((s) => s.id === sceneId);
   p.scenes.splice(at + 1, 0, copy);
   return copy.id;

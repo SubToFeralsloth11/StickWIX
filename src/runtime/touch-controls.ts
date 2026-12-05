@@ -60,9 +60,10 @@ export function touchLayout(project: Project): TouchLayout | null {
       for (const d of DIRS) for (const c of pick(d)) codes.add(c);
     } else if (st.type === 'shooter' && s.fireWith === 'key' && typeof s.key === 'string') codes.add(s.key);
   }
-  ruleKeys(project.rules, codes);
-  for (const k of project.kinds) ruleKeys(k.rules, codes);
-  for (const s of project.scenes) ruleKeys(s.rules, codes);
+  for (const owner of [project, ...project.kinds, ...project.scenes]) {
+    ruleKeys(owner.rules, codes);
+    ruleKeys(owner.graphs, codes);
+  }
   if (project.settings.pauseKey) codes.add(project.settings.pauseKey);
 
   const dirs: Record<Dir, string[]> = { left: [], right: [], up: [], down: [] };
