@@ -19,9 +19,17 @@ For bigger logic there is **Wire code** (⚡ in the Rules panel): programs made 
 | Cooldown | Passes at most once every N seconds, the rest go out of "too soon" |
 | Gate | An on/off switch: "open", "close" and "flip" inputs, flow arriving at "try" passes only while it is open |
 | Every Nth time | Counts arrivals, every Nth goes out of "every Nth"; has a "reset" input |
+| Repeat while | Loops while its checks are true (every frame or a gap apart), then goes out of "after" |
+| Switch on a number | Compares any number to up to 8 cases (exactly, or the first it is at least) plus "other" |
+| For each object of a Kind | Runs once per object; boxes after it can say "that [Kind]" for the current one |
+| Pick one object | The nearest, farthest, a random, the oldest or the newest object of a Kind, or "none" |
+| Function / Call | A named flow that call boxes run, keeping their "this object" and "that [Kind]"; functions can call each other |
+| Wait one frame | Goes on at the next frame, for per-frame loops |
+| Stop waiting flows | Cancels this program's pending waits and loops, optionally forgetting what memory boxes remember |
+| Wire dot | Passes the flow on, for tidying wires |
 | Sticky note | A comment |
 
-One output can feed many boxes: they all run, the top box first, and a wait on one wire does not hold up the others. Many wires can arrive at one box. Wires may loop back to make a forever loop as long as the loop contains a wait; a loop without one is stopped and reported after Play. Programs belong to the whole game, a scene or a Kind (then each object runs its own flow and memory boxes remember per object). Boxes with empty blanks are skipped until they are filled in.
+One output can feed many boxes: they all run, the top box first, and a wait on one wire does not hold up the others. Many wires can arrive at one box. Wires may loop back to make a forever loop as long as the loop contains a wait; a loop without one is stopped and reported after Play. Programs belong to the whole game, a scene or a Kind (then each object runs its own flow and memory boxes remember per object). Boxes with empty blanks are skipped until they are filled in. Two motion actions, "move forward" (along the object's rotation) and "launch at an angle", work in rules and wire code alike.
 
 Presets exist at every level: three starter games (Platformer, Top-down, Clicker), 24 object presets and 16 rule presets. A finished game exports as **one HTML file** that plays offline anywhere.
 
@@ -31,7 +39,7 @@ Presets exist at every level: three starter games (Platformer, Top-down, Clicker
 |---|---|
 | Mouse | Left/right/middle buttons, "held down for N seconds" (mining), let go, hover onto/off, mouse wheel, custom pointer (crosshair, hand, hidden, any picture), pointer lock with relative movement, right-click menu blocked |
 | Animation | Named animations per Kind (walk, jump, mine…), Animator sticker that switches them by state, "flip through frames by itself" switch, play/stop/show-frame actions, "animation finishes" trigger |
-| Logic | 23 triggers (every frame, messages, "becomes true", "while true", stops touching…), 15 checks with NOT, 48 actions; every number blank takes object properties, mouse/time/camera readings, distance/angle, tile at a place, maths and random |
+| Logic | 23 triggers (every frame, messages, "becomes true", "while true", stops touching…), 15 checks with NOT, 50 actions; every number blank takes object properties, mouse/time/camera readings, distance/angle, tile at a place, maths and random |
 | World | Create at the mouse snapped to a grid, place/remove tiles while playing, glide, head towards, point towards, clone, tint, size, see-through, layers, speech bubbles |
 | Screen | Text, buttons, images, value bars and panels; text changes from rules; sparks, screen flash, shake, zoom, camera follow/move, slow motion, full screen, pause key |
 | Help | **How do I…?** (F1): type what you want in your own words, get step-by-step pictures. Fully offline: phrase and synonym folding, spelling correction and BM25 ranking over 48 recipes |
