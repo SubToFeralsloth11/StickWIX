@@ -8,6 +8,21 @@ A no-code 2D game maker for beginners (10+) that runs in the browser on computer
 
 Rules can also be viewed as a **Block board**: each rule as When → checks → actions blocks joined by glowing wires, with the same pickers.
 
+For bigger logic there is **Wire code** (⚡ in the Rules panel): programs made of boxes you wire together on a canvas you can pan and zoom. A **When** box starts a flow. The flow then runs along the wires through **Check** boxes (with a yes and a no output, several checks joined by and/or), **Do** boxes (any action), and boxes that steer it or remember things:
+
+| Box | What it does |
+|---|---|
+| Repeat | Sends the flow out of "each time" N times, optionally a gap apart, then out of "after" |
+| Pick a way at random / Take turns | 2–8 outputs: one at random, or each in turn |
+| Wait for both | Goes on once the flow has reached both input A and input B |
+| Only the first time | "first time" once, "after that" every later time |
+| Cooldown | Passes at most once every N seconds, the rest go out of "too soon" |
+| Gate | An on/off switch: "open", "close" and "flip" inputs, flow arriving at "try" passes only while it is open |
+| Every Nth time | Counts arrivals, every Nth goes out of "every Nth"; has a "reset" input |
+| Sticky note | A comment |
+
+One output can feed many boxes: they all run, the top box first, and a wait on one wire does not hold up the others. Many wires can arrive at one box. Wires may loop back to make a forever loop as long as the loop contains a wait; a loop without one is stopped and reported after Play. Programs belong to the whole game, a scene or a Kind (then each object runs its own flow and memory boxes remember per object). Boxes with empty blanks are skipped until they are filled in.
+
 Presets exist at every level: three starter games (Platformer, Top-down, Clicker), 24 object presets and 16 rule presets. A finished game exports as **one HTML file** that plays offline anywhere.
 
 ## What you can build
