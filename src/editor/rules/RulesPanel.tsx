@@ -9,11 +9,18 @@ import * as R from '../store/rule-ops';
 import { SentenceCard } from './SentenceCard';
 import { TemplateMenu } from './TemplateMenu';
 import { BlockBoard } from './BlockBoard';
+import { WireBoard } from './WireBoard';
 
 /** Extra buttons next to "New rule" (the rule preset menu). Receives the owner new rules go to. */
 export const RULES_TOOLBAR: ComponentType<PanelProps & { owner: RuleOwner }>[] = [];
 
 const ownerKey = (o: RuleOwner) => `${o.type}:${o.id ?? ''}`;
+
+function graphsOf(p: PanelProps['project'], o: RuleOwner) {
+  if (o.type === 'game') return p.graphs;
+  if (o.type === 'scene') return p.scenes.find((s) => s.id === o.id)?.graphs ?? [];
+  return p.kinds.find((k) => k.id === o.id)?.graphs ?? [];
+}
 
 function rulesOf(p: PanelProps['project'], o: RuleOwner) {
   if (o.type === 'game') return p.rules;
@@ -38,6 +45,7 @@ export function RulesPanel({ project, lib }: PanelProps) {
   })();
   const [filter, setFilter] = useState<string>('here');
   const [board, setBoard] = useState(false);
+  const [wires, setWires] = useState<RuleOwner | null>(null);
   const scene = project.scenes.find((s) => s.id === sceneId)!;
 
   const owners: { owner: RuleOwner; label: string }[] = [
@@ -47,7 +55,10 @@ export function RulesPanel({ project, lib }: PanelProps) {
   ];
   const visible = owners.filter(({ owner }) => {
     if (filter === 'all') return true;
-    if (filter === 'here') return owner.type === 'game' || (owner.type === 'scene' && owner.id === sceneId) || (owner.type === 'kind' && (owner.id === selectedKind || project.kinds.find((k) => k.id === owner.id)!.rules.length > 0));
+    if (filter === 'here') {
+      const kind = owner.type === 'kind' ? project.kinds.find((k) => k.id === owner.id)! : null;
+      return owner.type === 'game' || (owner.type === 'scene' && owner.id === sceneId) || (kind !== null && (kind.id === selectedKind || kind.rules.length > 0 || kind.graphs.length > 0));
+    }
     return ownerKey(owner) === filter;
   });
   const newOwner: RuleOwner = filter.startsWith('kind:') ? { type: 'kind', id: filter.slice(5) } : filter === 'game:' ? { type: 'game' } : { type: 'scene', id: sceneId };
@@ -81,8 +92,12 @@ export function RulesPanel({ project, lib }: PanelProps) {
           <button className="btn board-btn" onClick={() => setBoard(true)} title="See these rules as blocks joined by glowing wires" data-testid="open-block-board">
             ⧉ Block board
           </button>
+          <button className="btn wire-btn" onClick={() => setWires(newOwner)} title="Wire code: boxes joined by wires, with branches, loops, random picks, gates and counters" data-testid="open-wire-code">
+            ⚡ Wire code
+          </button>
         </div>
       )}
+      <WireBoard open={wires !== null} onOpenChange={(o) => !o && setWires(null)} project={project} lib={lib} readOnly={readOnly} startOwner={wires ?? newOwner} />
       <BlockBoard
         open={board}
         onOpenChange={setBoard}
@@ -94,7 +109,8 @@ export function RulesPanel({ project, lib }: PanelProps) {
       />
       {visible.map(({ owner, label }) => {
         const list = rulesOf(project, owner);
-        if (!list.length && !(owner.type === 'scene' && owner.id === sceneId) && ownerKey(owner) !== filter) return null;
+        const progs = graphsOf(project, owner);
+        if (!list.length && !progs.length && !(owner.type === 'scene' && owner.id === sceneId) && ownerKey(owner) !== filter) return null;
         return (
           <div key={ownerKey(owner)} className="section">
             <h4>
@@ -103,7 +119,12 @@ export function RulesPanel({ project, lib }: PanelProps) {
                 {list.length} rule{list.length === 1 ? '' : 's'}
               </span>
             </h4>
-            {list.length === 0 && <div className="empty">No rules here yet. Press "New rule", or use Show-me while playing.</div>}
+            {progs.length > 0 && (
+              <button className="add-part" style={{ marginBottom: 8 }} onClick={() => setWires(owner)} title="Open these wire programs" data-testid="open-owner-wires">
+                ⚡ {progs.length} wire program{progs.length === 1 ? '' : 's'}: {progs.map((g) => g.name).join(', ')}
+              </button>
+            )}
+            {list.length === 0 && !progs.length && <div className="empty">No rules here yet. Press "New rule", or use Show-me while playing.</div>}
             {list.map((rule, i) => (
               <div key={rule.id}>
                 <SentenceCard

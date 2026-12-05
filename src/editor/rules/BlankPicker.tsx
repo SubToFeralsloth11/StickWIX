@@ -2,9 +2,10 @@ import * as Popover from '@radix-ui/react-popover';
 import { useState, type ReactNode } from 'react';
 import { boundKinds, type RuleOwner } from '@/model/references';
 import { CONDITIONS, grouped } from '@/model/rule-templates';
-import { GAME_PROPS, MATH_FNS, MATH_OPS, PROPS, SETTABLE_PROPS, CURSORS, type Condition, type Num, type Project, type Rule, type Target, type Value } from '@/model/schema';
+import { GAME_PROPS, MATH_FNS, MATH_OPS, PROPS, SETTABLE_PROPS, CURSORS, type Action, type Condition, type Num, type Project, type Rule, type Target, type Trigger, type Value } from '@/model/schema';
 import { CURSOR_PHRASE, FN_PHRASE, GAME_PROP_PHRASE, MATH_PHRASE, OP_PHRASE, PROP_PHRASE, STICKER_EVENT_PHRASE, VALUE_OP_PHRASE, type BlankKind } from '@/model/sentence';
 import { allRules } from '@/model/references';
+import { allGraphs } from '@/model/wires';
 import { newId, uniqueName } from '@/model/ids';
 import type { Library } from '../assets/library';
 import { FrameImg } from '../assets/AssetBrowser';
@@ -584,12 +585,19 @@ function Readings({ current, defaultTarget: def, pick }: { current: Num | undefi
   );
 }
 
-/** Every message name used by "send" actions and "message" triggers. */
+/** Every message name used by "send" actions and "message" triggers, in rules and wire programs. */
 function messageNames(p: Project): string[] {
   const out = new Set<string>();
+  const trig = (t: Trigger) => t.type === 'message' && typeof t.name === 'string' && out.add(t.name);
+  const act = (a: Action) => a.type === 'sendMessage' && typeof a.name === 'string' && out.add(a.name);
   for (const { rule } of allRules(p)) {
-    if (rule.trigger.type === 'message' && typeof rule.trigger.name === 'string') out.add(rule.trigger.name);
-    for (const a of rule.actions) if (a.type === 'sendMessage' && typeof a.name === 'string') out.add(a.name);
+    trig(rule.trigger);
+    rule.actions.forEach(act);
   }
+  for (const { graph } of allGraphs(p))
+    for (const n of graph.nodes) {
+      if (n.type === 'when') trig(n.trigger);
+      else if (n.type === 'do') act(n.action);
+    }
   return [...out].sort();
 }
